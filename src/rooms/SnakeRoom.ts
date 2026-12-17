@@ -14,6 +14,7 @@ import {
   modeOf,
   mulberry32,
   removeFromPlay,
+  tailCells,
   roundTicks,
   tick,
   turn as turnSnake,
@@ -45,7 +46,8 @@ export class SnakeRoom extends Room<GameState> {
     PING: "ping",
     PONG: "pong",
     RATING_UPDATE: "ratingUpdate",
-    BOT_THOUGHT: "botThought"
+    BOT_THOUGHT: "botThought",
+    BOARD: "board"
   };
 
   maxClients = 4;
@@ -96,6 +98,9 @@ export class SnakeRoom extends Room<GameState> {
   // Server-only: whether each live bot's Thought is sent to clients every tick.
   // Set only for a vs-bot room whose creator asked for it.
   protected sendsBotThoughts = false;
+
+  // Server-only: the clients that asked for a Board every tick (join option `boards: true`).
+  private boardClients = new Set<Client>();
 
   // Server-only: where every snake was over the last few ticks, for the bot's reaction delay.
   // Made once `botReactionTicks` is known; cleared at each round start.
@@ -260,6 +265,7 @@ export class SnakeRoom extends Room<GameState> {
       // it a joining player and mid-lobby colour changes would never reach the
       // other clients. It also drains the afterNextPatch broadcast queue.
       this.broadcastPatch();
+      this.sendBoards();
     }, this.state.tickMs);
 
     // Use the static message types
@@ -317,6 +323,8 @@ export class SnakeRoom extends Room<GameState> {
   }
 
   onJoin(client: Client, options: any) {
+    if (options?.boards === true) this.boardClients.add(client);
+
     const colors = new PlayerColors(
       options.colours.head,
       options.colours.body,
@@ -352,6 +360,7 @@ export class SnakeRoom extends Room<GameState> {
   }
 
   onLeave(client: Client) {
+    this.boardClients.delete(client);
     const index = this.state.players.findIndex(p => p.id === client.sessionId);
     if (index !== -1) {
       const [player] = this.state.players.splice(index, 1);
@@ -367,6 +376,34 @@ export class SnakeRoom extends Room<GameState> {
       // Whoever leaves mid-round loses to the bot, however the engine scores it.
       if (result.roundOver) this.endRound(result, "win");
     }
+  }
+
+  /**
+   * Sends a Board to every client that asked for one: the whole board as it stands, as UTF-8 JSON
+   * bytes, so a client with no schema decoder (the Unreal client) can draw it. Tails are in body
+   * order, the segment next to the head first.
+   */
+  private sendBoards() {
+    if (this.boardClients.size === 0) return;
+    const { phase, countdown, mode, tickMs, ticksLeft, players, foodCoordinates } = this.state;
+    const board = {
+      phase, countdown, mode, tickMs, ticksLeft,
+      // Cells on a side. The board wraps round at its edges.
+      boardSize: gameConfig.scaleFactor,
+      players: players.map(({ id, name, isBot, colours, snake }) => ({
+        id, name, isBot,
+        colours: { head: colours.head, body: colours.body, eyes: colours.eyes },
+        snake: {
+          x: snake.x, y: snake.y,
+          direction: { x: snake.direction.x, y: snake.direction.y },
+          tail: tailCells(snake),
+          isDead: snake.isDead, score: snake.score, size: snake.size, hunger: snake.hunger
+        }
+      })),
+      food: foodCoordinates.map(({ x, y, type }) => ({ x, y, type }))
+    };
+    const bytes = Buffer.from(JSON.stringify(board));
+    this.boardClients.forEach((client) => client.sendBytes(SnakeRoom.messageTypes.BOARD, bytes));
   }
 
   /** Hook: the round's snakes are dealt and the room is locked. A ranked room notes who plays. */
