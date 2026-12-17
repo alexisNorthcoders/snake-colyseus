@@ -68,3 +68,21 @@ A private vs-bot room sends **Thoughts** when asked: `create("snake", { vsBot: t
 - It is broadcast at once, after the bot's turn and before the rules run, never with `afterNextPatch`, so the order is Thought, then `gameOver` if the round ended, then the patch. A bot that dies on a tick still sends that tick's Thought, and none after. A thinker that throws sends none.
 - `RankedRoom` ignores every client option, so a Stand-in never sends Thoughts. `ExhibitionRoom` seats its bots outside the `vsBot` branch and sends Thoughts only when its own `botThoughts` option is `true`.
 - `botThoughts` is not in `filterBy`, and Thoughts never change how a bot plays or what is reported to `/bot-results`.
+
+## Boards
+
+A client that joins with `boards: true` gets a **Board** after every simulation interval, in the
+lobby too, until it leaves. Only `true` counts, and it's per client, so other clients in the room
+are unaffected. It's for clients with no Colyseus schema decoder (the Unreal client, in
+`~/Projects/snake-3d`).
+
+- Sent with `client.sendBytes("board", …)`, so on the wire it's a `ROOM_DATA_BYTES` message
+  (code 17), then the type `board`, then UTF-8 JSON.
+- `{ phase, countdown, mode, tickMs, ticksLeft, boardSize, players: [{ id, name, isBot, colours:
+  { head, body, eyes }, snake: { x, y, direction: { x, y }, tail: [{ x, y }], isDead, score, size,
+  hunger } }], food: [{ x, y, type }] }`.
+- `boardSize` is cells on a side, and the board wraps round at its edges. `tail` is in body order,
+  the segment next to the head first. A segment can share the cell before it for one tick after
+  eating.
+- Built in `SnakeRoom.sendBoards`, from the state alone. No change under `src/engine/` or
+  `src/bots/`, so no `engineVersion` bump.
