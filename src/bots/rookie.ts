@@ -17,7 +17,7 @@ export interface BotProfile {
 export const rookieBotProfile: BotProfile = { name: "Rookie", visionRadius: 8, lookAhead: 0 };
 
 /** How it plays on a map, where walls make many more traps. */
-export const rookieMapProfile: BotProfile = { ...rookieBotProfile, lookAhead: 20 };
+export const rookieMapProfile: BotProfile = { ...rookieBotProfile, lookAhead: 10 };
 
 const directions = Object.keys(directionMap) as Direction[];
 

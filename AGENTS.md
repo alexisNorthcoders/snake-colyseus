@@ -73,15 +73,29 @@ With `botThoughts: true` every Spectator, including one who joins mid-round, get
 
 ## The campaign
 
-The `campaign` room (`src/rooms/CampaignRoom.ts`) plays one **campaign game**: `create("campaign", { game: "doormat-1", token?, boards? })`. One person and the game's bot if it has one; the room is locked at creation and starts on the player's Start message. An unknown game is refused with a 404. Every other option is ignored, the seed too: a client could pick a lucky one.
+The `campaign` room (`src/rooms/CampaignRoom.ts`) plays one **campaign game**: `create("campaign", { game: "doormat-1", token?, boards? })`. One person and the game's bots if it has any; the room is locked at creation and starts on the player's Start message. An unknown game is refused with a 404. Every other option is ignored, the seed too: a client could pick a lucky one.
 
-- The games are data, `src/campaign/games.json`, in playing order, and `GET /campaign` lists them as they are. A new one on today's board needs no code: `{ id, map, name, speed, bot?, seconds?, food?, stars }`. `src/campaign/index.ts` says what each field means.
-- `stars` is what the first, second and third ask for: `length`, `score`, `eat` (of the game's `food`), `beat` (its bot) and `within` (seconds), all of which must hold on the same tick. Each asks for at least as much as the one before. `test/Campaign_test.ts` checks every game in the file.
-- The first star passes the game. Play goes on until no star is left that can be won, the player crashes or the clock runs out, and a star once won stays. The bot is beaten when it's out while the player isn't, or when the player has more points as the clock ends; a tie on points is not enough, whatever the lengths. Crashing together beats nobody.
-- `state.campaign`, also on the Board (both absent in every other room): `{ game, stars, progress, target, beaten, ticks }`. `progress` is what the game counts (length, food eaten, else points), `target` how much of it the next star asks for (0 when it asks for none), and `ticks` the ticks played. The clock is `ticksLeft`; without one it stays 0, as does the state's `tickLimit`.
+- The games are data, `src/campaign/games.json`, in playing order, and `GET /campaign` lists them as they are. A new one needs no code: `{ id, map, name, speed, board?, bot?, bots?, seconds?, food?, hunger?, noLeftTurns?, stars }`. `src/campaign/index.ts` says what each field means.
+- The maps are `src/campaign/maps.json`, listed by `GET /campaign/maps`: `{ id, name, order, guests }`. Where `guests` is false the room asks go-server about the token in `onAuth`, as Ranked does, and refuses anyone but an Account with a 401 (`The Larder needs an account`). Which map a player has opened is the client's to work out.
+- `board` names a file in `src/campaign/boards/`: text, one character a cell, explained in `src/campaign/boards.ts`; without one it's the open board. `test/CampaignBoards_test.ts` holds each to being fair: every cell in reach, no dead ends, clear floor ahead of each start. `npm run build` copies the folder, as `tsc` doesn't.
+- `bot` is one roster bot as itself. `bots` is a list of `{ id, name?, skin? }`, for several or one dressed up: Gus on the Wigglewells is a Rookie in Gus's name and skin, and is reported as the `rookie` it is. Only the rookie plays on a board; the trained bots were never shown one.
+- `hunger` (`{ hungerTicks, starveDrain, starveDrainTicks }`) starves snakes by those rules, on a clock too. `noLeftTurns` makes the server drop the player's turns to the left.
+- `stars` is what the first, second and third ask for: `length`, `score`, `eat` (of the game's `food`), `beat` (all its bots), `last` (alive after so many seconds) and `within` (seconds), all of which must hold on the same tick. Each asks for at least as much as the one before. `test/Campaign_test.ts` checks every game in the file.
+- The first star passes the game. Play goes on until no star is left that can be won, the player crashes or the clock runs out, and a star once won stays. The bots are beaten when each is out while the player isn't, or has fewer points as the clock ends; a tie on points is not enough, whatever the lengths. Crashing together beats nobody.
+- `state.campaign`, also on the Board (both absent in every other room): `{ game, stars, progress, target, beaten, ticks }`, and in a game without left turns `noLeftTurns: true` and `leftsDropped`, how many were dropped so far. `progress` is what the game counts (length, food eaten, whole seconds lasted, else points), `target` how much of it the next star asks for (0 when it asks for none), and `ticks` the ticks played. The clock is `ticksLeft`; without one it stays 0, as does the state's `tickLimit`.
 - `gameOver` carries `game` and `stars` too. Its reason is `goal` when no star was left to win, `last-standing` when the player crashed (alone too), and `time-up`.
 - The round goes to `/rounds` with kind `campaign`, `game` and `stars`, also from a player alone. A game that was passed is a `win`, also when the player crashed or left after that. Otherwise it's a loss, but a draw when a bot game ended level. Nothing goes to `/bot-results`.
-- The rules live in the room, which ignores the engine's end of the round (the `judge` hook): no change under `src/engine/` or `src/bots/`, so no `engineVersion` bump.
+- The goals live in the room, which ignores the engine's end of the round (the `judge` hook). What stands on the board and starving are the engine's (see "Maps in the engine").
+
+## Maps in the engine
+
+A game may have a `map` (`GameMap` in `src/engine/map.ts`): an id, a size, walls, pairs of wells and starts. Only campaign games have one. Without it everything plays as it did before maps: `test/EngineMap_test.ts` compares hashes of whole rounds, so `RULES_VERSION` stays 3, and the trained bots and recorded rounds still fit.
+
+- Moving into a wall is a crash, cause `wall`, judged before anything else in that cell.
+- A head that steps onto a well is out on its twin the same tick, going the same way, and crashes are judged there. It is never seen on the well it went down: body segments jump from the cell beside one well to its twin. Two heads that step onto one well meet on the twin; two that go down both ends of a pair at once pass each other.
+- Treasure keeps off walls, wells and the four cells beside a well.
+- The edges join up unless a wall stands there.
+- `BotView.map` is there only on a map. The rookie then goes round walls and through wells, and keeps out of a gap with fewer than `lookAhead` (10) free cells while there's a better way. Without a map it plays exactly as before, as it's the gauntlet's yardstick.
 
 ## Bot Thoughts
 
@@ -103,10 +117,13 @@ are unaffected. It's for clients with no Colyseus schema decoder (the Unreal cli
   (code 17), then the type `board`, then UTF-8 JSON.
 - `{ phase, countdown, mode, tickMs, ticksLeft, boardSize, players: [{ id, name, isBot, skin, colours:
   { head, body, eyes }, snake: { x, y, direction: { x, y }, tail: [{ x, y }], isDead, score, size,
-  hunger } }], food: [{ x, y, type }], campaign? }`.
+  hunger } }], food: [{ x, y, type }], campaign?, hungerTicks?, map? }`.
 - `boardSize` is cells on a side, and the board wraps round at its edges. `tail` is in body order,
   the segment next to the head first. A segment can share the cell before it for one tick after
   eating.
+- `map` is `{ id, walls: [{ x, y }], wells: [[{ x, y }, { x, y }]] }`, on a client's first Board only, and
+  absent on the open board. On a map with wells two segments in a row can be far apart.
+- `hungerTicks` is how long a snake can go without food, only where snakes starve.
 - `skin` is the player's **Skin** id, as in the state (see "Skins"), empty when none.
 - Built in `SnakeRoom.sendBoards`, from the state alone. No change under `src/engine/` or
   `src/bots/`, so no `engineVersion` bump.

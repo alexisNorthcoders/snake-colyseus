@@ -29,7 +29,7 @@ describe("engine package", () => {
   it("still points at the server as the package's main entry", () => {
     assert.strictEqual(pkg.main, "build/index.js");
     assert.strictEqual(pkg.exports["."], built("index", "js"));
-    assert.strictEqual(pkg.scripts.build, "npm run clean && tsc");
+    assert.strictEqual(pkg.scripts.build, "npm run clean && tsc && npm run copy-boards");
   });
 
   it("builds on a git install and ships the build, which git ignores", () => {

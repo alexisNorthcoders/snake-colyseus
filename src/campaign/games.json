@@ -9,7 +9,7 @@
   },
   {
     "id": "doormat-3", "map": "doormat", "name": "Pockets Full", "speed": 6, "seconds": 60,
-    "stars": [{ "score": 1000 }, { "score": 1500 }, { "score": 2200 }]
+    "stars": [{ "score": 1000 }, { "score": 1500 }, { "score": 1800 }]
   },
   {
     "id": "doormat-4", "map": "doormat", "name": "Tax Day", "speed": 6, "bot": "greedy-gus", "seconds": 180,
@@ -21,6 +21,57 @@
   },
   {
     "id": "doormat-6", "map": "doormat", "name": "First Day", "speed": 6, "bot": "rookie", "seconds": 180,
+    "stars": [{ "beat": true }, { "beat": true, "score": 500 }, { "beat": true, "score": 900 }]
+  },
+  {
+    "id": "larder-1", "map": "larder", "board": "larder-barrels", "name": "Mind the Barrels", "speed": 6,
+    "stars": [{ "length": 20 }, { "length": 20, "within": 30 }, { "length": 20, "within": 20 }]
+  },
+  {
+    "id": "larder-2", "map": "larder", "board": "larder-shelves", "name": "Shelf Life", "speed": 6, "seconds": 45,
+    "stars": [{ "score": 600 }, { "score": 850 }, { "score": 1100 }]
+  },
+  {
+    "id": "larder-3", "map": "larder", "board": "larder-shelves", "name": "Another First Day", "speed": 6, "bot": "rookie", "seconds": 180,
+    "stars": [{ "beat": true }, { "beat": true, "score": 400 }, { "beat": true, "score": 700 }]
+  },
+  {
+    "id": "larder-4", "map": "larder", "board": "larder-aisles", "name": "Goblets for Ladle", "speed": 6, "seconds": 60, "food": "strawberry",
+    "stars": [{ "eat": 4 }, { "eat": 6 }, { "eat": 9 }]
+  },
+  {
+    "id": "larder-5", "map": "larder", "board": "larder-shelves", "name": "Rumbling Tummy", "speed": 6, "seconds": 60,
+    "hunger": { "hungerTicks": 48, "starveDrain": 20, "starveDrainTicks": 6 },
+    "stars": [{ "last": 30 }, { "last": 45 }, { "last": 60 }]
+  },
+  {
+    "id": "larder-6", "map": "larder", "board": "larder-aisles", "name": "The Night Shift", "speed": 6, "seconds": 180,
+    "bots": [{ "id": "rookie" }, { "id": "rookie", "name": "Also Rookie", "skin": "moss" }],
+    "stars": [{ "beat": true }, { "beat": true, "score": 400 }, { "beat": true, "score": 700 }]
+  },
+  {
+    "id": "wigglewells-1", "map": "wigglewells", "board": "wells-one-pair", "name": "Down You Go", "speed": 6,
+    "stars": [{ "length": 25 }, { "length": 25, "within": 40 }, { "length": 25, "within": 28 }]
+  },
+  {
+    "id": "wigglewells-2", "map": "wigglewells", "board": "wells-one-pair", "name": "Lifeguard", "speed": 6, "bot": "rookie", "seconds": 180,
+    "stars": [{ "beat": true }, { "beat": true, "score": 450 }, { "beat": true, "score": 800 }]
+  },
+  {
+    "id": "wigglewells-3", "map": "wigglewells", "board": "wells-two-pairs", "name": "Plumbing", "speed": 6, "seconds": 60,
+    "stars": [{ "score": 900 }, { "score": 1300 }, { "score": 1700 }]
+  },
+  {
+    "id": "wigglewells-4", "map": "wigglewells", "board": "wells-two-pairs", "name": "No Left Turns", "speed": 6, "noLeftTurns": true,
+    "stars": [{ "length": 8 }, { "length": 14 }, { "length": 20 }]
+  },
+  {
+    "id": "wigglewells-5", "map": "wigglewells", "board": "wells-divide", "name": "The Great Divide", "speed": 6, "seconds": 60,
+    "stars": [{ "length": 20 }, { "length": 32 }, { "length": 45 }]
+  },
+  {
+    "id": "wigglewells-6", "map": "wigglewells", "board": "wells-divide", "name": "Gus Audits the Wells", "speed": 6, "seconds": 180,
+    "bots": [{ "id": "rookie", "name": "Greedy Gus", "skin": "coral" }],
     "stars": [{ "beat": true }, { "beat": true, "score": 500 }, { "beat": true, "score": 900 }]
   }
 ]

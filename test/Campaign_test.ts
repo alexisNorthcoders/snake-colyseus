@@ -4,7 +4,7 @@ import { ColyseusTestServer, boot } from "@colyseus/testing";
 
 import appConfig from "../src/app.config";
 import { rosterListing } from "../src/bots";
-import { CampaignGame, campaignGames, canWinMore, progressOf, starsWon } from "../src/campaign";
+import { CampaignGame, boardOf, botsOf, campaignGames, campaignMaps, canWinMore, mapOf, progressOf, starsWon } from "../src/campaign";
 import { foodScore } from "../src/engine";
 import { gameConfig } from "../src/gameConfig";
 import { SnakeRoom } from "../src/rooms/SnakeRoom";
@@ -16,8 +16,9 @@ const until = async (condition: () => boolean) => {
 };
 
 describe("the campaign's games", () => {
-  it("are the Doormat's six, in order", () => {
-    assert.deepStrictEqual(campaignGames.map((game) => game.id), [1, 2, 3, 4, 5, 6].map((n) => `doormat-${n}`));
+  it("are six for each map, in the maps' order", () => {
+    assert.deepStrictEqual(campaignMaps.map(({ id, order, guests }) => [id, order, guests]), [["doormat", 1, true], ["larder", 2, false], ["wigglewells", 3, false]]);
+    assert.deepStrictEqual(campaignGames.map((game) => game.id), campaignMaps.flatMap(({ id }) => [1, 2, 3, 4, 5, 6].map((n) => `${id}-${n}`)));
   });
 
   for (const game of campaignGames) {
@@ -25,18 +26,27 @@ describe("the campaign's games", () => {
       assert.match(game.id, /^[a-z0-9][a-z0-9-]{0,39}$/);
       assert.ok(game.speed >= gameConfig.minSpeed && game.speed <= gameConfig.maxSpeed && Number.isInteger(game.speed));
       assert.strictEqual(game.stars.length, 3);
-      if (game.bot !== undefined) {
-        assert.ok(rosterListing().some((bot) => bot.id === game.bot), `${game.bot} is on the roster`);
-        assert.ok(game.seconds > 0, "a game with a bot has a clock");
-      }
+      assert.strictEqual(mapOf(game).id, game.map);
+      assert.strictEqual(game.id.replace(/-\d$/, ""), game.map);
+      assert.strictEqual(boardOf(game)?.id, game.board);
+      const bots = botsOf(game);
+      assert.ok(!(game.bot && game.bots), "one way of naming its bots");
+      bots.forEach(({ id }) => assert.ok(rosterListing().some((bot) => bot.id === id), `${id} is on the roster`));
+      if (bots.length > 0) assert.ok(game.seconds > 0, "a game with a bot has a clock");
+      // The trained bots were never shown a wall or a well.
+      if (game.board) bots.forEach(({ id }) => assert.strictEqual(id, "rookie"));
+      assert.ok(bots.length < (boardOf(game)?.starts.length ?? 4));
+      if (game.noLeftTurns) assert.strictEqual(bots.length, 0, "the rule is the player's alone");
       const asks = game.stars.flatMap((star) => Object.keys(star));
-      assert.strictEqual(asks.includes("beat"), game.bot !== undefined);
+      assert.strictEqual(asks.includes("beat"), bots.length > 0);
       assert.strictEqual(asks.includes("eat"), game.food !== undefined);
+      const lasts = game.stars.flatMap((star) => star.last ?? []);
+      if (lasts.length > 0) assert.ok(game.hunger && game.seconds === Math.max(...lasts), "lasting is against hunger, up to the clock");
       if (game.food !== undefined) assert.ok(game.food in foodScore);
       // Each star asks for at least what the one before did, so only the next one ever needs checking.
       game.stars.slice(1).forEach((star, i) => {
         const before = game.stars[i];
-        for (const key of ["length", "score", "eat"] as const) assert.ok((star[key] ?? 0) >= (before[key] ?? 0));
+        for (const key of ["length", "score", "eat", "last"] as const) assert.ok((star[key] ?? 0) >= (before[key] ?? 0));
         assert.ok((star.within ?? Infinity) <= (before.within ?? Infinity));
         assert.ok(star.beat || !before.beat);
       });
@@ -61,6 +71,13 @@ describe("a game's stars", () => {
     assert.strictEqual(starsWon(beat, 0, at({ score: 399, beaten: true })), 1);
     assert.strictEqual(starsWon(beat, 0, at({ score: 650, beaten: true })), 3);
     assert.strictEqual(starsWon(beat, 2, at({})), 2);
+  });
+
+  it("asks to last until a time", () => {
+    const hungry = { ...game([{ last: 30 }, { last: 45 }, { last: 60 }]), seconds: 60 };
+    assert.deepStrictEqual([179, 180, 269, 270, 360].map((ticks) => starsWon(hungry, 0, at({ ticks }))), [0, 1, 1, 2, 3]);
+    assert.ok(canWinMore(hungry, 2, 300));
+    assert.deepStrictEqual(progressOf(hungry, 1, at({ ticks: 185 })), { progress: 30, target: 45 });
   });
 
   it("says what it counts and how much the next star asks for", () => {
@@ -125,11 +142,12 @@ describe("the campaign room", () => {
     await until(() => room.state.phase === "playing");
     const { state } = room;
     const me = state.players.find((p: any) => !p.isBot).snake;
-    const bot = state.players.find((p: any) => p.isBot)?.snake;
+    const bots = state.players.filter((p: any) => p.isBot).map((p: any) => p.snake);
+    const [bot] = bots;
     // Both on rows of their own with no tail, and the food out of the way, so nothing happens unasked.
     const step = (food?: string) => {
       if (!me.isDead && !me.caged) Object.assign(me, { y: 5 }).setTail([]);
-      if (bot && !bot.isDead && !bot.caged) Object.assign(bot, { y: 12 }).setTail([]);
+      if (!room.state.map) bots.forEach((each: any, i: number) => { if (!each.isDead && !each.caged) Object.assign(each, { y: 12 + 3 * i }).setTail([]); });
       state.foodCoordinates.forEach((pellet: any, i: number) => Object.assign(pellet, { x: i, y: 19 }));
       if (food) Object.assign(state.foodCoordinates[0], { x: (me.x + 1) % 20, y: 5, type: food });
       room.update();
@@ -148,12 +166,13 @@ describe("the campaign room", () => {
       const [{ kind, game, stars, players }] = rounds;
       return { kind, game, stars, results: Object.fromEntries(players.map((p: any) => [p.accountId ?? p.botId, p.result])), players };
     };
-    return { client, room, state, campaign: state.campaign, me, bot, step, steps, cage, ended, report, overs };
+    return { client, room, state, campaign: state.campaign, me, bot, bots, step, steps, cage, ended, report, overs };
   }
 
   it("lists its games", async () => {
     const { data } = await colyseus.http.get("/campaign");
     assert.deepStrictEqual(data, campaignGames);
+    assert.deepStrictEqual((await colyseus.http.get("/campaign/maps")).data, campaignMaps);
   });
 
   for (const game of ["doormat-99", undefined, "toString", 7, { id: "doormat-1" }]) {
@@ -372,6 +391,146 @@ describe("the campaign room", () => {
       await client.leave();
       const { stars, results } = await report();
       assert.deepStrictEqual([stars, results], [0, { u1: "loss", rookie: "win" }]);
+    });
+  });
+
+  describe("on the maps after the first", () => {
+    // On a board, snakes are put where the test wants them; `step` only does that on the open one.
+    const openRow = (room: any) => { room.state.map = undefined; };
+
+    it("refuses a Guest, saying why, and lets an Account in", async () => {
+      for (const token of ["guest-token", undefined, 7]) {
+        await assert.rejects(create("larder-1", { token }), /The Larder needs an account/);
+        await assert.rejects(create("wigglewells-6", { token }), /The Wigglewells needs an account/);
+      }
+      const client = await create("larder-1");
+      assert.strictEqual((colyseus.getRoomById(client.roomId) as any).state.players.length, 1);
+    });
+
+    it("sends the map on a client's first Board only", async () => {
+      const boards: any[] = [];
+      const client = await create("wigglewells-5", { boards: true });
+      client.onMessage("board", (bytes: any) => boards.push(JSON.parse(Buffer.from(bytes).toString())));
+      await until(() => boards.length > 2);
+      const { id, walls, wells } = boardOf(campaignGames.find((game) => game.id === "wigglewells-5"));
+      assert.deepStrictEqual(boards[0].map, { id, walls, wells });
+      assert.deepStrictEqual([boards[0].boardSize, walls.length, wells.length], [20, 40, 2]);
+      assert.ok(boards.slice(1).every((board) => !("map" in board)));
+    });
+
+    it("leaves the first map's Boards without one, and hunger off all but the hungry game's", async () => {
+      for (const [game, hungerTicks] of [["doormat-1", undefined], ["larder-5", 48], ["larder-1", undefined]] as const) {
+        const boards: any[] = [];
+        const client = await create(game, { boards: true });
+        client.onMessage("board", (bytes: any) => boards.push(JSON.parse(Buffer.from(bytes).toString())));
+        await until(() => boards.length > 0);
+        assert.deepStrictEqual(["map" in boards[0], boards[0].hungerTicks], [game !== "doormat-1", hungerTicks]);
+      }
+    });
+
+    it("starts everyone on the board's own starts, bots first", async () => {
+      const client = await create("larder-6");
+      const room: any = colyseus.getRoomById(client.roomId);
+      const { starts } = room.state.map;
+      room.setSimulationInterval(null);
+      client.send(SnakeRoom.messageTypes.START_GAME);
+      await until(() => room.state.phase === "playing");
+      assert.deepStrictEqual(room.state.players.map((p: any) => [p.name, p.isBot, p.snake.x, p.snake.y]), [
+        ["Rookie", true, starts[0].x, starts[0].y], ["Also Rookie", true, starts[1].x, starts[1].y], ["Nub", false, starts[2].x, starts[2].y]
+      ]);
+    });
+
+    it("dresses a Rookie as Greedy Gus, and reports it as the Rookie it is", async () => {
+      const { room, state, step, me, cage, report } = await playing("wigglewells-6");
+      const gus = state.players.find((p: any) => p.isBot);
+      assert.deepStrictEqual([gus.name, gus.skin], ["Greedy Gus", "coral"]);
+      openRow(room);
+      cage(me);
+      step();
+      assert.deepStrictEqual((await report()).results, { u1: "loss", rookie: "win" });
+    });
+
+    it("is lost to a wall, which the report names", async () => {
+      const { room, me, state, report, overs } = await playing("larder-1");
+      const [wall] = state.map.walls;
+      Object.assign(me, { x: wall.x - 1, y: wall.y });
+      room.update();
+      assert.strictEqual((await report()).players[0].death, "wall");
+      await until(() => overs.length === 1);
+      assert.strictEqual(overs[0].rankings[0].cause, "wall");
+    });
+
+    it("asks for both bots to be out", async () => {
+      const { room, step, bots, cage, campaign, ended, report } = await playing("larder-6");
+      openRow(room);
+      step();
+      cage(bots[0]);
+      step();
+      assert.deepStrictEqual([ended(), campaign.beaten, campaign.stars], [false, false, 0]);
+      cage(bots[1]);
+      step();
+      assert.deepStrictEqual([ended(), campaign.beaten, campaign.stars], [false, true, 1]);
+      await room.disconnect();
+      const { stars, players } = await report();
+      assert.deepStrictEqual([stars, players.map((p: any) => [p.botId, p.result])], [1, [[undefined, "win"], ["rookie", "loss"], ["rookie", "loss"]]]);
+    });
+
+    for (const [what, mine, stars] of [["more points than both", 510, 2], ["fewer than one", 450, 0]] as const) {
+      it(`counts ${what} as the clock runs out`, async () => {
+        const { room, step, me, bots, state, campaign, ended } = await playing("larder-6");
+        openRow(room);
+        step();
+        state.ticksLeft = 1;
+        me.score = mine;
+        bots[0].score = 400;
+        bots[1].score = 500;
+        step();
+        assert.deepStrictEqual([ended(), campaign.stars], [true, stars]);
+      });
+    }
+
+    it("ends, and is reported, when the player leaves two bots behind", async () => {
+      const { client, room, step, report } = await playing("larder-6");
+      openRow(room);
+      step();
+      await client.leave();
+      const { stars, players } = await report();
+      assert.strictEqual(stars, 0);
+      assert.deepStrictEqual(players.find((p: any) => p.accountId).death, "left");
+      assert.deepStrictEqual(players.map((p: any) => p.result).sort(), ["loss", "loss", "win"]);
+    });
+
+    it("starves a snake that stops eating, and gives stars for lasting", async () => {
+      const { room, step, steps, me, campaign, ended, overs, report } = await playing("larder-5");
+      openRow(room);
+      step("redApple");
+      steps(47);
+      assert.deepStrictEqual([me.score, ended()], [10, false]);
+      step();
+      assert.deepStrictEqual([me.score, ended(), campaign.stars], [-10, true, 0]);
+      assert.strictEqual((await report()).players[0].death, "starved");
+      await until(() => overs.length === 1);
+
+      const fed = await playing("larder-5");
+      openRow(fed.room);
+      for (let i = 0; i < 359; i++) fed.step(i % 40 === 0 ? "redApple" : undefined);
+      assert.deepStrictEqual([fed.ended(), fed.campaign.stars, fed.campaign.progress, fed.campaign.target], [false, 2, 59, 60]);
+      fed.step();
+      assert.deepStrictEqual([fed.ended(), fed.campaign.stars], [true, 3]);
+    });
+
+    it("drops left turns, and says so", async () => {
+      const { client, room, me, campaign, step } = await playing("wigglewells-4");
+      openRow(room);
+      assert.deepStrictEqual([campaign.noLeftTurns, campaign.leftsDropped], [true, 0]);
+      const press = async (key: string, until_: () => boolean) => { client.send("move", { key }); await until(until_); };
+      await press("u", () => campaign.leftsDropped === 1);
+      step();
+      assert.deepStrictEqual({ ...me.movedDirection }, { x: 1, y: 0 });
+      await press("d", () => me.queuedTurns.length === 1);
+      step();
+      assert.deepStrictEqual({ ...me.movedDirection }, { x: 0, y: 1 });
+      assert.deepStrictEqual(campaign.toJSON().leftsDropped, 1);
     });
   });
 
