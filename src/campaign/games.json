@@ -16,7 +16,7 @@
     "stars": [{ "beat": true }, { "beat": true, "score": 600 }, { "beat": true, "score": 1000 }]
   },
   {
-    "id": "doormat-5", "map": "doormat", "name": "Crowns Only", "speed": 6, "seconds": 60, "food": "chili",
+    "id": "doormat-5", "map": "doormat", "name": "Lost Crowns", "speed": 6, "seconds": 60, "food": "chili",
     "stars": [{ "eat": 5 }, { "eat": 8 }, { "eat": 11 }]
   },
   {
