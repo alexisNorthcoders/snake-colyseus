@@ -74,6 +74,8 @@ export class Player extends Schema {
     @type(Snake) snake: Snake;
     // A virtual player run by the server: no socket, no client.
     @type("boolean") isBot: boolean = false;
+    // The snake's skin id, drawn by clients that know it; empty when none.
+    @type("string") skin: string = "";
 
     constructor(id: string, name: string, colours: PlayerColors) {
         super();

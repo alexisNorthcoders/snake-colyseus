@@ -20,3 +20,4 @@ The multiplayer game server: rooms, the engine's rules, the bots, and reporting 
 **Confidence**: a brain's share for one of left, straight or right on one tick, relative to its heading. A reading of the brain's outputs, not a probability of being right, and not comparable between training methods.
 **Board**: the whole board as it stands after one tick (every snake, its tail in body order, the food and the phase), sent to a client that asked for one. Read whole, never patched.
 **Queued turn**: a turn a snake has accepted but not yet made. A snake holds at most two and makes one per tick; a turn that repeats or reverses the last queued one, or arrives when two are waiting, is dropped.
+**Skin**: how a client draws a player's snake, named by a short id (`hoard`, `moss`). The clients own the skins; the server only carries each player's id, and gives each roster bot a fixed one.

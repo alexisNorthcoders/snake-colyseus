@@ -78,11 +78,27 @@ are unaffected. It's for clients with no Colyseus schema decoder (the Unreal cli
 
 - Sent with `client.sendBytes("board", …)`, so on the wire it's a `ROOM_DATA_BYTES` message
   (code 17), then the type `board`, then UTF-8 JSON.
-- `{ phase, countdown, mode, tickMs, ticksLeft, boardSize, players: [{ id, name, isBot, colours:
+- `{ phase, countdown, mode, tickMs, ticksLeft, boardSize, players: [{ id, name, isBot, skin, colours:
   { head, body, eyes }, snake: { x, y, direction: { x, y }, tail: [{ x, y }], isDead, score, size,
   hunger } }], food: [{ x, y, type }] }`.
 - `boardSize` is cells on a side, and the board wraps round at its edges. `tail` is in body order,
   the segment next to the head first. A segment can share the cell before it for one tick after
   eating.
+- `skin` is the player's **Skin** id, as in the state (see "Skins"), empty when none.
 - Built in `SnakeRoom.sendBoards`, from the state alone. No change under `src/engine/` or
   `src/bots/`, so no `engineVersion` bump.
+
+## Skins
+
+A player's **Skin** is a short id that clients draw the snake with. The clients own the list (the
+Unreal client's six: `moss`, `coral`, `hoard`, `goblin`, `crystal`, `torch`); go-server stores a
+player's choice in `/appearance`. See `src/rooms/skins.ts`.
+
+- A client sends `skin` in its join options (or in the `newPlayer` message's `player`). `skinOf`
+  keeps any id of go-server's shape (lowercase letters, digits and `-`, 1 to 32 characters,
+  starting with a letter or digit), known or not, and turns anything else into `""`.
+- `Player.skin` is synced (empty when none), and the Board carries it.
+- A seated bot gets `botSkin(entry.id)`: the roster's named bots from a table, any other id from a
+  hash of it over the six, so a bot always looks the same.
+- It lives under `src/rooms/`, not the engine or bots, so no `engineVersion` bump. Phaser decodes
+  the state by reflection, so a new field doesn't break it.

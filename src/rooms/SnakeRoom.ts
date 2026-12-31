@@ -2,6 +2,7 @@ import { Room, Client } from "@colyseus/core";
 import { GameState, Phase, Player, Snake, PlayerColors, newCoordinates, newFood } from "./schema/SnakeState";
 import { BotView, confidences, RosterEntry, Snapshots, Thinker, thinkerFor, pickBot, viewFor } from "../bots";
 import { gameConfig } from "../gameConfig";
+import { botSkin, skinOf } from "./skins";
 import { BotOutcome, reportBotResult } from "../botResults";
 import {
   DiedEvent,
@@ -175,6 +176,7 @@ export class SnakeRoom extends Room<GameState> {
     this.botSeats.set(id, { botId: entry.id, thinker: thinkerFor(entry) });
     const bot = new Player(id, entry.name, colours);
     bot.isBot = true;
+    bot.skin = botSkin(entry.id);
     this.state.players.push(bot);
   }
 
@@ -295,14 +297,15 @@ export class SnakeRoom extends Room<GameState> {
       if (this.state.players.some(p => p.id === client.sessionId)) return;
       if (this.state.players.length >= this.maxClients) return;
 
-      const { name, colours } = message.player;
+      const { name, colours, skin } = message.player;
       // Convert the raw colors object to the expected format
       const formattedOptions = {
         name,
         colours: {
           head: colours.head,
           body: colours.body
-        }
+        },
+        skin
       };
       this.onJoin(client, formattedOptions);
     });
@@ -339,6 +342,7 @@ export class SnakeRoom extends Room<GameState> {
 
     // Set the id explicitly
     player.id = client.sessionId;
+    player.skin = skinOf(options?.skin);
 
     // If player has a snake, set its playerId too
     if (player.snake) {
@@ -390,8 +394,8 @@ export class SnakeRoom extends Room<GameState> {
       phase, countdown, mode, tickMs, ticksLeft,
       // Cells on a side. The board wraps round at its edges.
       boardSize: gameConfig.scaleFactor,
-      players: players.map(({ id, name, isBot, colours, snake }) => ({
-        id, name, isBot,
+      players: players.map(({ id, name, isBot, skin, colours, snake }) => ({
+        id, name, isBot, skin,
         colours: { head: colours.head, body: colours.body, eyes: colours.eyes },
         snake: {
           x: snake.x, y: snake.y,
