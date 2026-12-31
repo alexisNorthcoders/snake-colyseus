@@ -4,6 +4,8 @@ import { BotView, confidences, RosterEntry, Snapshots, Thinker, thinkerFor, pick
 import { gameConfig } from "../gameConfig";
 import { botSkin, skinOf } from "./skins";
 import { BotOutcome, reportBotResult } from "../botResults";
+import { verifyAccount } from "../rankedResults";
+import { Round, RoundPlayerId, RoundSnake, reportRound, roundPlayers } from "../rounds";
 import {
   DiedEvent,
   Direction,
@@ -69,6 +71,27 @@ export class SnakeRoom extends Room<GameState> {
   // rankings. Cleared at each round start.
   private roundDeaths = new Map<string, Pick<DiedEvent, "cause" | "by">>();
 
+  // Server-only: the snakes of players who left during the current round, for
+  // the report to go-server. Cleared at each round start.
+  private leftSnakes: RoundSnake[] = [];
+
+  // Server-only: how many pieces of food each player ate this round, by id.
+  // Cleared at each round start.
+  private roundMeals = new Map<string, number>();
+
+  // Server-only: when the current round reached play, in ms.
+  private playStartedAt = 0;
+
+  // Server-only, never synced: the Account behind each session, once go-server
+  // has said so; undefined for a Guest. Nothing waits on it but the report.
+  private accountIds = new Map<string, Promise<string | undefined>>();
+
+  // What kind of round go-server is told this room plays.
+  protected roundKind: Round["kind"] = "public";
+
+  // Whether leaving during the countdown is already a loss.
+  protected countdownLeaverLoses = false;
+
   // Server-only: the running countdown's timer, cleared when it reaches 0.
   private countdownTimer?: { clear(): void };
 
@@ -120,6 +143,7 @@ export class SnakeRoom extends Room<GameState> {
     this.snapshots.clear();
     this.transition("playing");
     this.roundCount++;
+    this.playStartedAt = Date.now();
     beginPlay(this.state, roundTicks(this.ticksPerSecond));
   }
 
@@ -138,7 +162,9 @@ export class SnakeRoom extends Room<GameState> {
     if (this.locksOnStart) this.lock();
 
     this.roundLeavers = [];
+    this.leftSnakes = [];
     this.roundDeaths.clear();
+    this.roundMeals.clear();
 
     this.spawnOffset = dealRound(this.state, this.spawnOffset, newCoordinates);
     this.roundDealt();
@@ -239,6 +265,7 @@ export class SnakeRoom extends Room<GameState> {
     // A private match against a bot: locked before anyone can be matched in.
     if (options?.vsBot === true) {
       this.lock();
+      this.roundKind = "bot";
       this.sendsBotThoughts = options.botThoughts === true;
       // The roster snake asked for, or the rookie if it isn't there.
       this.seatBot(pickBot(options.botId));
@@ -325,8 +352,15 @@ export class SnakeRoom extends Room<GameState> {
     });
   }
 
+  /** Whose session this is: an Account's id, or undefined for a Guest. Never rejects. */
+  protected identify(client: Client, options: any): Promise<string | undefined> {
+    return verifyAccount(options?.token);
+  }
+
   onJoin(client: Client, options: any) {
     if (options?.boards === true) this.boardClients.add(client);
+    // Not awaited: neither the join nor the start waits for go-server.
+    if (!this.accountIds.has(client.sessionId)) this.accountIds.set(client.sessionId, this.identify(client, options));
 
     const colors = new PlayerColors(
       options.colours.head,
@@ -368,6 +402,9 @@ export class SnakeRoom extends Room<GameState> {
     const index = this.state.players.findIndex(p => p.id === client.sessionId);
     if (index !== -1) {
       const [player] = this.state.players.splice(index, 1);
+      if (this.inRound || (this.countdownLeaverLoses && this.state.phase === "countdown")) {
+        this.leftSnakes.push({ ...this.snakeOf(player), death: this.roundDeaths.get(player.id)?.cause ?? "left", left: true });
+      }
       // Leaving isn't a death cause, so a leaver keeps none from earlier in the round.
       this.roundDeaths.delete(player.id);
       if (!this.inRound) return;
@@ -410,6 +447,40 @@ export class SnakeRoom extends Room<GameState> {
     this.boardClients.forEach((client) => client.sendBytes(SnakeRoom.messageTypes.BOARD, bytes));
   }
 
+  /** How `player`'s round has gone so far, for the report to go-server. */
+  private snakeOf({ id, snake }: Player): RoundSnake {
+    const death = this.roundDeaths.get(id)?.cause;
+    return { id, score: snake.score, length: snake.size, food: this.roundMeals.get(id) ?? 0, ...(death && { death }) };
+  }
+
+  /**
+   * Reports the round that just ended to go-server if an Account played it.
+   * Everything about the round is read at once; only the Accounts may still be
+   * on their way.
+   */
+  private async reportRound(winnerId?: string) {
+    const snakes = [...this.state.players.map((p) => this.snakeOf(p)), ...this.leftSnakes];
+    const round: Omit<Round, "players"> = {
+      roundId: `${this.roomId}:${this.roundCount}`,
+      startedAt: new Date(this.playStartedAt).toISOString(),
+      mode: this.state.mode,
+      speed: this.ticksPerSecond,
+      kind: this.roundKind,
+      durationMs: Math.max(0, Date.now() - this.playStartedAt)
+    };
+    const who = new Map<string, RoundPlayerId>();
+    for (const { id } of snakes) {
+      const botId = this.botSeats.get(id)?.botId;
+      who.set(id, botId !== undefined ? { botId } : { accountId: await this.accountIds.get(id) });
+    }
+    await reportRound({ ...round, players: roundPlayers(snakes, who, winnerId) });
+  }
+
+  /** Who the round counts as won by, given the engine's winner. A ranked room gives it to whoever didn't forfeit. */
+  protected countedWinner(winnerId?: string): string | undefined {
+    return winnerId;
+  }
+
   /** Hook: the round's snakes are dealt and the room is locked. A ranked room notes who plays. */
   protected roundDealt() {}
 
@@ -425,6 +496,7 @@ export class SnakeRoom extends Room<GameState> {
     const report = tick(this.state, this.rng, newCoordinates);
     const { events } = report;
     events.forEach((event) => {
+      if (event.kind === "ate") this.roundMeals.set(event.player, (this.roundMeals.get(event.player) ?? 0) + 1);
       if (event.kind !== "died") return;
       const { kind, player, ...death } = event;
       this.roundDeaths.set(player, death);
@@ -466,6 +538,7 @@ export class SnakeRoom extends Room<GameState> {
         outcome: botOutcome ?? (winnerId === undefined ? "draw" : winnerId === botPlayerId ? "win" : "loss")
       });
     }
+    this.reportRound(this.countedWinner(winnerId)).catch((error) => console.error("[SnakeRoom] Round report failed:", error));
     this.roundOver(winnerId);
   }
 }

@@ -12,11 +12,13 @@ import { modeOf } from "./engine";
 import { rosterListing } from "./bots";
 import { logBotResultsConfig } from "./botResults";
 import { logRankedResultsConfig } from "./rankedResults";
+import { logRoundsConfig } from "./rounds";
 
 export default config({
     initializeGameServer: (gameServer) => {
         logBotResultsConfig();
         logRankedResultsConfig();
+        logRoundsConfig();
         /**
          * Define your room handlers:
          */

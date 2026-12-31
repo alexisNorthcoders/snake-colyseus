@@ -1,3 +1,5 @@
+import { deliver, retry } from "./deliver";
+
 const requestTimeoutMs = 3000;
 const defaultApiUrl = "http://localhost:8080";
 
@@ -5,7 +7,7 @@ const apiUrl = () => (process.env.API_URL || defaultApiUrl).replace(/\/+$/, "");
 const secret = () => process.env.BOT_RESULTS_SECRET;
 
 /** How hard a Ranked result is chased: tests shorten the delay. */
-export const rankedRetry = { attempts: 6, baseDelayMs: 1000, maxDelayMs: 30000 };
+export const rankedRetry = retry;
 
 /** One side of a Ranked match: an Account, or a Stand-in with its fixed Rating. */
 export type RankedSide = { accountId: string } | { standInId: string; rating: number };
@@ -84,36 +86,17 @@ export async function fetchRating(accountId: string): Promise<number> {
   }
 }
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
 /**
- * Tells go-server how a Ranked match went, with the secret the two servers
- * share, retrying with backoff while go-server is unreachable or failing: the
- * `resultId` makes a repeat safe. Never throws. Resolves with go-server's
- * answer, or undefined once it gives up (or has no secret to send).
+ * Tells go-server how a Ranked match went, retrying with backoff while
+ * go-server is unreachable or failing: the `resultId` makes a repeat safe.
+ * Never throws. Resolves with go-server's answer, or undefined once it gives
+ * up (or has no secret to send).
  */
-export async function reportRankedResult(result: RankedResult): Promise<RankedResponse | undefined> {
-  const token = secret();
-  if (!token) return undefined;
-  for (let attempt = 1; attempt <= rankedRetry.attempts; attempt++) {
-    let retryable = true;
-    try {
-      const response = await fetch(`${apiUrl()}/ranked-results`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify(result),
-        signal: AbortSignal.timeout(requestTimeoutMs)
-      });
-      if (response.ok) return (await response.json()) as RankedResponse;
-      // A refused report won't be accepted on a second try, only a busy or broken server might.
-      retryable = response.status >= 500 || response.status === 429;
-      console.error(`[rankedResults] go-server answered ${response.status} for`, result);
-    } catch (error) {
-      console.error("[rankedResults] report failed for", result, error);
-    }
-    if (!retryable || attempt === rankedRetry.attempts) break;
-    await sleep(Math.min(rankedRetry.maxDelayMs, rankedRetry.baseDelayMs * 2 ** (attempt - 1)));
-  }
-  console.error("[rankedResults] gave up on", result);
-  return undefined;
+export function reportRankedResult(result: RankedResult): Promise<RankedResponse | undefined> {
+  return deliver({
+    path: "/ranked-results",
+    label: "rankedResults",
+    body: result,
+    read: async (response) => (await response.json()) as RankedResponse
+  });
 }

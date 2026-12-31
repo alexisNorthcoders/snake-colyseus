@@ -28,6 +28,17 @@ A private vs-bot room reports each round that reaches play to go-server: `POST <
 - `API_URL` defaults to `http://localhost:8080`. `BOT_RESULTS_SECRET` has no default: without it nothing is sent, and start-up logs that once. `ecosystem.config.cjs` passes both to production.
 - Fire and forget, 3 s timeout, no retries: a failure is logged with the result and dropped, and never affects the room.
 
+## Reporting Accounts' rounds
+
+Every round that reached play with an Account in it goes to go-server: `POST <API_URL>/rounds`, with the same `BOT_RESULTS_SECRET`, from `snake` rooms (public and vs-bot) and `ranked` ones. It's what an Account's record, and later achievements and coins, are counted from. See `src/rounds.ts`; go-server's README has the format.
+
+- `onJoin` checks the join option `token` once with `verifyAccount`, and nothing waits for the answer but the report. No token, a bad one or go-server being down makes the player a Guest for that room.
+- The Account id is server-only (`SnakeRoom.accountIds`): never put it in the synced state, a Board or a message to other clients.
+- The winner's result is `win` and everyone else's `loss`; with no winner it's a `draw`. Leaving mid-round is always a `loss` (death `left`, unless the snake had died already). In Ranked, so is leaving in the countdown.
+- An Account in two seats of one room gets the worse one; the other goes in as a Guest.
+- `roundId` makes a repeat safe, so it's retried with backoff (`src/deliver.ts`, shared with Ranked results). A 404 is an old go-server: logged once and dropped.
+- Exhibitions seat no Account, so they send nothing.
+
 ## Tagging the engine and bots
 
 Other repos install the package from GitHub at a tag (`github:alexisNorthcoders/snake-colyseus#engine-vX.Y.Z`) and import `snake-colyseus/engine` and `snake-colyseus/bots`. npm's `prepare` hook builds both on install; `build/` is never committed. Both share the one `engine-vX.Y.Z` tag series.
