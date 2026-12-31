@@ -1,6 +1,7 @@
 import { Cell, cellKey, foodScore, rulesConfig } from "./config";
 import { Direction, DirectionVector, directionMap } from "./direction";
 import { FoodPlacement, pickFreeCell, randomFoodType } from "./food";
+import { GameMap, Layout, layoutOf, neighbour } from "./map";
 import { GameMode } from "./mode";
 import { Rng } from "./rng";
 import { NewCell, TailRing, advanceTail, growTail } from "./tail";
@@ -23,7 +24,8 @@ export interface SnakeShape<C extends Cell> extends TailRing<C>, Cell {
     size: number;
     score: number;
     // Ticks since the snake last ate, from 0 when the round starts. Only
-    // counted in an endless round, where it starves the snake (see `starve`).
+    // counted where snakes starve (see `starve`): in an endless round, or a
+    // game with `hungerRules`.
     hunger: number;
     isDead: boolean;
 }
@@ -36,6 +38,9 @@ export interface PlayerShape<C extends Cell> {
 /** A pellet on the board: the schema `Food` in the room, a placement in a headless game. */
 export type FoodShape = FoodPlacement;
 
+/** How snakes starve: see `rulesConfig`, which has an endless round's. */
+export type HungerRules = Pick<typeof rulesConfig, "hungerTicks" | "starveDrain" | "starveDrainTicks">;
+
 /** The part of the game state a tick reads and changes. */
 export interface GameShape<C extends Cell> {
     players: Iterable<PlayerShape<C>>;
@@ -43,6 +48,12 @@ export interface GameShape<C extends Cell> {
     aliveCount: number;
     // Fixed when the game is created; a game without one is timed.
     mode?: GameMode;
+    // What stands on the board, fixed when the game is created; without one
+    // it's the open board.
+    map?: GameMap;
+    // Fixed when the game is created: snakes starve by these, in a timed game
+    // too. Without them only an endless game starves them, by `rulesConfig`.
+    hungerRules?: HungerRules;
     // Ticks until a timed round runs out, set when play begins and counted
     // down each tick. A game that never set it, or an endless one, has no limit.
     ticksLeft?: number;
@@ -53,9 +64,10 @@ export interface GameShape<C extends Cell> {
 
 /**
  * How a snake died. `body` is another snake's body; running into your own is
- * `self`. `starved` is a score drained below 0 in an endless round.
+ * `self`. `starved` is a score drained below 0 where snakes starve. `wall` is
+ * one of a map's walls.
  */
-export type DeathCause = "self" | "body" | "head-on" | "starved";
+export type DeathCause = "self" | "body" | "head-on" | "starved" | "wall";
 
 /** A survivor ate `food`, as it was before it respawned, gaining `score` points. */
 export interface AteEvent {
@@ -65,7 +77,7 @@ export interface AteEvent {
     score: number;
 }
 
-/** A snake died of `cause`, running into `by` unless it was its own doing or it starved. */
+/** A snake died of `cause`, running into `by` unless it was its own doing, a wall, or it starved. */
 export interface DiedEvent {
     kind: "died";
     player: string;
@@ -129,24 +141,35 @@ export const winnerOf = (game: Pick<GameShape<Cell>, "players">): string | undef
 /** How many turns a snake holds before it makes them, one a tick. */
 const maxQueuedTurns = 2;
 
+/** What became of a turn: `left` was dropped because left turns aren't allowed, `dropped` for any other reason. */
+export type TurnAnswer = "queued" | "dropped" | "left";
+
 /**
  * Queues a turn in direction `key`, made on the first tick with no earlier
  * turn waiting. It is checked against the last queued turn, or with none the
  * way the snake last moved: a repeat is dropped, and so is a reversal, which
  * would step the head straight back onto the body. A turn arriving with the
- * queue full is dropped too, never replacing one already accepted.
+ * queue full is dropped too, never replacing one already accepted. With
+ * `noLeftTurns` so is a turn to the snake's own left. Says what became of it.
  */
-export const turn = (snake: Pick<SnakeShape<Cell>, "direction" | "movedDirection" | "queuedTurns">, key: Direction) => {
+export const turn = (
+    snake: Pick<SnakeShape<Cell>, "direction" | "movedDirection" | "queuedTurns">,
+    key: Direction,
+    { noLeftTurns = false }: { noLeftTurns?: boolean } = {}
+): TurnAnswer => {
     const to = directionMap[key];
     const queue = (snake.queuedTurns ??= []);
-    if (queue.length >= maxQueuedTurns) return;
+    if (queue.length >= maxQueuedTurns) return "dropped";
 
     const last = queue[queue.length - 1] ?? snake.movedDirection;
-    if (to.x === last.x && to.y === last.y) return;
-    if (to.x === -last.x && to.y === -last.y) return;
+    if (to.x === last.x && to.y === last.y) return "dropped";
+    if (to.x === -last.x && to.y === -last.y) return "dropped";
+    // y grows downwards, so left of right is up.
+    if (noLeftTurns && to.x === last.y && to.y === -last.x) return "left";
 
     queue.push({ x: to.x, y: to.y });
     if (queue.length === 1) pointAt(snake, to);
+    return "queued";
 };
 
 const pointAt = (snake: Pick<SnakeShape<Cell>, "direction">, to: DirectionVector) => {
@@ -156,8 +179,8 @@ const pointAt = (snake: Pick<SnakeShape<Cell>, "direction">, to: DirectionVector
 
 /**
  * One tick, resolved simultaneously: every live snake moves, then collisions
- * are judged against where everyone ended up, then the survivors eat, then in
- * an endless round those that didn't eat go hungry and may starve. Starving
+ * are judged against where everyone ended up, then the survivors eat, then
+ * where snakes starve those that didn't eat go hungry and may. Starving
  * after eating means a snake that eats on the tick it would have starved is
  * saved. Everyone who crashed or starved dies together at the end. Judging
  * each snake as it moved made the outcome depend on join order and let two
@@ -169,13 +192,15 @@ const pointAt = (snake: Pick<SnakeShape<Cell>, "direction">, to: DirectionVector
 export const tick = <C extends Cell>(game: GameShape<C>, rng: Rng, newCell: NewCell<C>): TickReport => {
     const live = [...game.players].filter((player) => !player.snake.isDead);
 
+    const layout = layoutOf(game.map);
+
     const moves = new Map(live.map((player) => {
         const from = cellKey(player.snake.x, player.snake.y);
-        moveSnake(player.snake);
-        return [player, { from, to: cellKey(player.snake.x, player.snake.y) }];
+        const onto = moveSnake(player.snake, layout);
+        return [player, { from, onto: cellKey(onto.x, onto.y), to: cellKey(player.snake.x, player.snake.y) }];
     }));
 
-    const dying = findCrashed(moves);
+    const dying = findCrashed(moves, layout);
 
     // A snake that died this tick doesn't eat on its way out: the points
     // would still count towards the final ranking, and the pellet it landed
@@ -189,12 +214,13 @@ export const tick = <C extends Cell>(game: GameShape<C>, rng: Rng, newCell: NewC
 
     // Starved snakes join the crashed ones in `dying`, so they die together
     // and are reported after them.
-    if (game.mode === "endless") {
+    const hungerRules = game.hungerRules ?? (game.mode === "endless" ? rulesConfig : undefined);
+    if (hungerRules) {
         const fed = new Set(meals.map((meal) => meal.player));
         live.forEach((player) => {
             if (dying.has(player)) return;
             if (fed.has(player.id)) player.snake.hunger = 0;
-            else if (starve(player.snake)) dying.set(player, { cause: "starved" });
+            else if (starve(player.snake, hungerRules)) dying.set(player, { cause: "starved" });
         });
     }
 
@@ -220,8 +246,7 @@ export const tick = <C extends Cell>(game: GameShape<C>, rng: Rng, newCell: NewC
  * `starveDrainTicks` after. Snakes never shrink. Says whether the score is
  * now below 0, which starves the snake.
  */
-const starve = (snake: SnakeShape<Cell>) => {
-    const { hungerTicks, starveDrain, starveDrainTicks } = rulesConfig;
+const starve = (snake: SnakeShape<Cell>, { hungerTicks, starveDrain, starveDrainTicks }: HungerRules) => {
     snake.hunger++;
 
     const overdue = snake.hunger - hungerTicks;
@@ -229,34 +254,31 @@ const starve = (snake: SnakeShape<Cell>) => {
     return snake.score < 0;
 };
 
-const moveSnake = <C extends Cell>(snake: SnakeShape<C>) => {
+/**
+ * Moves a snake one cell, and says which cell it stepped onto. That's where
+ * its head is now, unless it's a well: then the head is out on the twin
+ * already, still going the same way. The tail only ever goes where the head
+ * was, so it follows through by itself.
+ */
+const moveSnake = <C extends Cell>(snake: SnakeShape<C>, layout: Layout): Cell => {
     const prevX = snake.x;
     const prevY = snake.y;
 
     const turned = snake.queuedTurns?.shift();
     if (turned) pointAt(snake, turned);
 
-    snake.x += snake.direction.x;
-    snake.y += snake.direction.y;
+    const onto = neighbour(layout, snake, snake.direction);
+    const { x, y } = layout.twinOf(onto.x, onto.y) ?? onto;
+    snake.x = x;
+    snake.y = y;
     snake.movedDirection = { x: snake.direction.x, y: snake.direction.y };
 
     // So `direction` keeps saying where the snake goes next.
     const next = snake.queuedTurns?.[0];
     if (next) pointAt(snake, next);
 
-    if (snake.x >= rulesConfig.scaleFactor) {
-        snake.x = 0;
-    } else if (snake.x < 0) {
-        snake.x = rulesConfig.scaleFactor - 1;
-    }
-
-    if (snake.y >= rulesConfig.scaleFactor) {
-        snake.y = 0;
-    } else if (snake.y < 0) {
-        snake.y = rulesConfig.scaleFactor - 1;
-    }
-
     advanceTail(snake, { x: prevX, y: prevY });
+    return onto;
 };
 
 const eat = <C extends Cell>(
@@ -298,7 +320,7 @@ const eat = <C extends Cell>(
  */
 const respawnFood = (game: GameShape<Cell>, food: FoodShape, rng: Rng) => {
     const occupied = occupiedCells(game, food);
-    const cell = pickFreeCell((x, y) => occupied.has(cellKey(x, y)), rng);
+    const cell = pickFreeCell((x, y) => occupied.has(cellKey(x, y)), rng, game.map);
 
     if (!cell) return;
 
@@ -332,18 +354,24 @@ const occupiedCells = (game: GameShape<Cell>, ignore?: FoodShape) => {
     return occupied;
 };
 
-/** How a snake died, and into whom unless it was its own body or it starved. */
+/** How a snake died, and into whom unless it was its own body, a wall or it starved. */
 interface Death<P> {
     cause: DeathCause;
     by?: P;
 }
 
 /**
- * The live snakes, given in player order with the cell each head moved from
- * and to this tick, that crashed, and how: `head-on` when the head landed on
+ * The live snakes, given in player order with the cell each head moved from,
+ * stepped onto and ended up on this tick, that crashed, and how: `wall` when
+ * the head is in one, else `head-on` when it landed on
  * another head or swapped cells with one — two tailless snakes side by side
  * would otherwise cross without ever sharing a cell — else `body` when it
  * landed on another snake's body, else `self` on its own.
+ *
+ * The last two cells only differ at a well, where everything is judged on the
+ * twin the head came out on. Two snakes that go down both ends of a pair on
+ * the same tick pass each other. A swap is of the cells stepped onto: one
+ * leaving a well meets one stepping onto it.
  *
  * A head-on is won by the longest snake in it, by `size` before this tick's
  * meals: it carries on, and can't then die on the bodies of those it beat.
@@ -357,7 +385,7 @@ interface Death<P> {
  * Dead snakes aren't counted: their bodies stay on the board but can be
  * passed through, and so never show up as `by`.
  */
-const findCrashed = <P extends PlayerShape<Cell>>(moves: Map<P, { from: string; to: string }>) => {
+const findCrashed = <P extends PlayerShape<Cell>>(moves: Map<P, { from: string; onto: string; to: string }>, layout: Layout) => {
     // Each cell's snakes, in player order since `moves` is walked in it. A
     // head-on merges two of these lists, so they are re-sorted.
     const bodies = new Map<string, P[]>();
@@ -369,9 +397,9 @@ const findCrashed = <P extends PlayerShape<Cell>>(moves: Map<P, { from: string; 
         else if (here[here.length - 1] !== player) here.push(player);
     };
 
-    moves.forEach(({ from, to }, player) => {
+    moves.forEach(({ from, onto, to }, player) => {
         add(heads, to, player);
-        add(steps, `${from}>${to}`, player);
+        add(steps, `${from}>${onto}`, player);
         const { tail } = player.snake;
         for (let i = 0; i < tail.length; i++) add(bodies, cellKey(tail[i].x, tail[i].y), player);
     });
@@ -383,8 +411,14 @@ const findCrashed = <P extends PlayerShape<Cell>>(moves: Map<P, { from: string; 
         .filter((other) => other !== player);
 
     const crashed = new Map<P, Death<P>>();
-    moves.forEach(({ from, to }, player) => {
-        const rivals = others(player, heads.get(to), steps.get(`${to}>${from}`))
+    moves.forEach(({ from, onto, to }, player) => {
+        // Two heads in one wall both hit the wall, not each other.
+        if (layout.isWall(player.snake.x, player.snake.y)) {
+            crashed.set(player, { cause: "wall" });
+            return;
+        }
+
+        const rivals = others(player, heads.get(to), steps.get(`${onto}>${from}`))
             .sort((a, b) => b.snake.size - a.snake.size || byOrder(a, b));
         if (rivals.length > 0 && rivals[0].snake.size >= player.snake.size) {
             crashed.set(player, { cause: "head-on", by: rivals[0] });

@@ -1,14 +1,16 @@
-import { Cell, Direction, FoodShape, GameMode, GameShape, PlayerShape, foodScore, modeOf, rulesConfig, tailCells } from "../engine";
+import { Cell, Direction, FoodShape, GameMap, GameMode, GameShape, PlayerShape, foodScore, layoutOf, modeOf, tailCells } from "../engine";
 
 /** Everything a human player could see this tick, as plain data. */
 export interface BotView {
   grid: { width: number; height: number };
+  // Its walls and wells; absent on the open board. The trained bots don't look at it.
+  map?: GameMap;
   mode: GameMode;
   // The timer: ticks left in a timed round and the ticks it started with,
   // both 0 in a round with no limit (every endless one).
   ticksLeft: number;
   tickLimit: number;
-  // Its score, and its hunger clock: ticks since it last ate, only counted in an endless round.
+  // Its score, and its hunger clock: ticks since it last ate, only counted where snakes starve.
   self: { head: Cell; body: Cell[]; movedDirection: { x: number; y: number }; score: number; hunger: number };
   others: { head: Cell; body: Cell[]; isDead: boolean }[];
   food: { x: number; y: number; type: string; score: number }[];
@@ -30,7 +32,7 @@ export interface Thought {
 export type Thinker = (view: BotView) => Thought;
 
 /** The part of a game a bot's view is built from: the schema state in the room, plain objects headless. */
-export interface ViewedGame extends Pick<GameShape<Cell>, "mode" | "ticksLeft" | "tickLimit"> {
+export interface ViewedGame extends Pick<GameShape<Cell>, "mode" | "map" | "ticksLeft" | "tickLimit"> {
   players: Iterable<PlayerShape<Cell>>;
   foodCoordinates: Iterable<FoodShape>;
 }
@@ -78,8 +80,10 @@ export function viewFor(game: ViewedGame, me: PlayerShape<Cell>, snapshots: Snap
   const { head, body } = seenSnake(me);
   const mode = modeOf(game.mode);
   const clocked = mode === "timed" && game.tickLimit !== undefined;
+  const { size } = layoutOf(game.map);
   return {
-    grid: { width: rulesConfig.scaleFactor, height: rulesConfig.scaleFactor },
+    grid: { width: size, height: size },
+    ...(game.map && { map: game.map }),
     mode,
     ticksLeft: clocked ? game.ticksLeft ?? 0 : 0,
     tickLimit: clocked ? game.tickLimit : 0,

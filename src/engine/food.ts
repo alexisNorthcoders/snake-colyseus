@@ -1,4 +1,5 @@
 import { Cell, cellKey, foodScore, rulesConfig } from "./config";
+import { GameMap, layoutOf } from "./map";
 import { Rng } from "./rng";
 
 export interface FoodPlacement extends Cell {
@@ -23,18 +24,21 @@ const MAX_PROBES = 30;
 /**
  * Picks a free cell for a single pellet, asking `isOccupied` about each
  * candidate and drawing from `rng`. Returns null when the board has no free
- * cell left at all.
+ * cell left at all. With a map it's on that map's board, off its walls and
+ * wells and the cells beside a well.
  */
 export const pickFreeCell = (
     isOccupied: (x: number, y: number) => boolean,
-    rng: Rng
+    rng: Rng,
+    map?: GameMap
 ): Cell | null => {
-    const size = rulesConfig.scaleFactor;
+    const { size, isFoodless } = layoutOf(map);
+    const isTaken = (x: number, y: number) => isFoodless(x, y) || isOccupied(x, y);
 
     for (let probe = 0; probe < MAX_PROBES; probe++) {
         const x = Math.floor(rng() * size);
         const y = Math.floor(rng() * size);
-        if (!isOccupied(x, y)) return { x, y };
+        if (!isTaken(x, y)) return { x, y };
     }
 
     // Crowded board: guessing keeps hitting the snakes, so collect what is
@@ -43,7 +47,7 @@ export const pickFreeCell = (
     const free: Cell[] = [];
     for (let x = 0; x < size; x++) {
         for (let y = 0; y < size; y++) {
-            if (!isOccupied(x, y)) free.push({ x, y });
+            if (!isTaken(x, y)) free.push({ x, y });
         }
     }
 
@@ -56,12 +60,12 @@ export const pickFreeCell = (
  * The board's opening stock of pellets, one per cell: each placement is fed
  * back in as occupied, so no two pellets share a cell.
  */
-export const generateFoodCoordinates = (rng: Rng): FoodPlacement[] => {
+export const generateFoodCoordinates = (rng: Rng, map?: GameMap): FoodPlacement[] => {
     const placements: FoodPlacement[] = [];
     const placed = new Set<string>();
 
     for (let index = 0; index < rulesConfig.foodStorage; index++) {
-        const cell = pickFreeCell((x, y) => placed.has(cellKey(x, y)), rng);
+        const cell = pickFreeCell((x, y) => placed.has(cellKey(x, y)), rng, map);
         if (!cell) break;
 
         placed.add(cellKey(cell.x, cell.y));
@@ -76,9 +80,9 @@ export const generateFoodCoordinates = (rng: Rng): FoodPlacement[] => {
  * `newFood`: a schema `Food` in the room, a plain placement in a headless game.
  */
 export const layFood = <F extends FoodPlacement>(
-    game: { foodCoordinates: { push(food: F): unknown } },
+    game: { foodCoordinates: { push(food: F): unknown }; map?: GameMap },
     rng: Rng,
     newFood: (placement: FoodPlacement) => F
 ) => {
-    generateFoodCoordinates(rng).forEach((placement) => game.foodCoordinates.push(newFood(placement)));
+    generateFoodCoordinates(rng, game.map).forEach((placement) => game.foodCoordinates.push(newFood(placement)));
 };
