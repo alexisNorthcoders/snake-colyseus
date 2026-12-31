@@ -5,7 +5,7 @@ import { gameConfig } from "../gameConfig";
 import { botSkin, skinOf } from "./skins";
 import { BotOutcome, reportBotResult } from "../botResults";
 import { verifyAccount } from "../rankedResults";
-import { Round, RoundPlayerId, RoundSnake, reportRound, roundPlayers } from "../rounds";
+import { CampaignResult, Round, RoundPlayerId, RoundSnake, reportRound, roundPlayers } from "../rounds";
 import {
   DiedEvent,
   Direction,
@@ -21,7 +21,8 @@ import {
   roundTicks,
   tick,
   turn as turnSnake,
-  type RoundEndReason
+  type RoundEndReason,
+  type TickReport
 } from "../engine";
 
 // Which phase may follow which. Start moves lobby to countdown, and the
@@ -36,6 +37,12 @@ const transitions: Record<Phase, Phase[]> = {
 
 const defaultBotReactionTicks = 2;
 const maxBotReactionTicks = 4;
+
+/** Why a round ended: the engine's reasons, or a campaign game with nothing left to win. */
+export type RoomEndReason = RoundEndReason | "goal";
+
+/** Whether the round is over after a tick, and if so why and who won. */
+export type RoundVerdict = Pick<TickReport, "roundOver" | "winnerId"> & { reason?: RoomEndReason };
 
 export class SnakeRoom extends Room<GameState> {
   // Add type definition for your message types
@@ -116,6 +123,9 @@ export class SnakeRoom extends Room<GameState> {
   // Whether a Start message begins the round. A ranked room never starts on a player's request.
   protected startsOnRequest = true;
 
+  /** Whether a lone player who starts gets the rookie as a Stand-in. A campaign game may be played alone. */
+  protected seatsStandIn = true;
+
   /** Whether the countdown locks the room. An exhibition stays open to Spectators instead. */
   protected locksOnStart = true;
 
@@ -144,7 +154,12 @@ export class SnakeRoom extends Room<GameState> {
     this.transition("playing");
     this.roundCount++;
     this.playStartedAt = Date.now();
-    beginPlay(this.state, roundTicks(this.ticksPerSecond));
+    beginPlay(this.state, this.clockTicks(this.ticksPerSecond));
+  }
+
+  /** The ticks on a timed round's clock. A campaign game sets its own. */
+  protected clockTicks(ticksPerSecond: number): number {
+    return roundTicks(ticksPerSecond);
   }
 
   /** Lobby to countdown: locks the room, deals out spawns and starts the clock. Does nothing outside the lobby. */
@@ -311,7 +326,7 @@ export class SnakeRoom extends Room<GameState> {
       if (!this.startsOnRequest) return;
       // A lone human in a casual room gets the rookie as a Stand-in. A vs-bot
       // room already has its bot; the room locks in startCountdown, right after.
-      if (this.state.phase === "lobby" && this.botSeats.size === 0 && this.state.players.filter(p => !p.isBot).length === 1) {
+      if (this.seatsStandIn && this.state.phase === "lobby" && this.botSeats.size === 0 && this.state.players.filter(p => !p.isBot).length === 1) {
         this.seatBot(pickBot("rookie"));
       }
       this.startCountdown();
@@ -403,7 +418,9 @@ export class SnakeRoom extends Room<GameState> {
     if (index !== -1) {
       const [player] = this.state.players.splice(index, 1);
       if (this.inRound || (this.countdownLeaverLoses && this.state.phase === "countdown")) {
-        this.leftSnakes.push({ ...this.snakeOf(player), death: this.roundDeaths.get(player.id)?.cause ?? "left", left: true });
+        this.leftSnakes.push(this.leavingLoses()
+          ? { ...this.snakeOf(player), death: this.roundDeaths.get(player.id)?.cause ?? "left", left: true }
+          : this.snakeOf(player));
       }
       // Leaving isn't a death cause, so a leaver keeps none from earlier in the round.
       this.roundDeaths.delete(player.id);
@@ -426,7 +443,7 @@ export class SnakeRoom extends Room<GameState> {
    */
   private sendBoards() {
     if (this.boardClients.size === 0) return;
-    const { phase, countdown, mode, tickMs, ticksLeft, players, foodCoordinates } = this.state;
+    const { phase, countdown, mode, tickMs, ticksLeft, players, foodCoordinates, campaign } = this.state;
     const board = {
       phase, countdown, mode, tickMs, ticksLeft,
       // Cells on a side. The board wraps round at its edges.
@@ -441,7 +458,8 @@ export class SnakeRoom extends Room<GameState> {
           isDead: snake.isDead, score: snake.score, size: snake.size, hunger: snake.hunger
         }
       })),
-      food: foodCoordinates.map(({ x, y, type }) => ({ x, y, type }))
+      food: foodCoordinates.map(({ x, y, type }) => ({ x, y, type })),
+      ...(campaign && { campaign: campaign.toJSON() })
     };
     const bytes = Buffer.from(JSON.stringify(board));
     this.boardClients.forEach((client) => client.sendBytes(SnakeRoom.messageTypes.BOARD, bytes));
@@ -458,7 +476,7 @@ export class SnakeRoom extends Room<GameState> {
    * Everything about the round is read at once; only the Accounts may still be
    * on their way.
    */
-  private async reportRound(winnerId?: string) {
+  private async reportRound(winnerId?: string | null) {
     const snakes = [...this.state.players.map((p) => this.snakeOf(p)), ...this.leftSnakes];
     const round: Omit<Round, "players"> = {
       roundId: `${this.roomId}:${this.roundCount}`,
@@ -466,7 +484,8 @@ export class SnakeRoom extends Room<GameState> {
       mode: this.state.mode,
       speed: this.ticksPerSecond,
       kind: this.roundKind,
-      durationMs: Math.max(0, Date.now() - this.playStartedAt)
+      durationMs: Math.max(0, Date.now() - this.playStartedAt),
+      ...this.campaignResult()
     };
     const who = new Map<string, RoundPlayerId>();
     for (const { id } of snakes) {
@@ -476,9 +495,27 @@ export class SnakeRoom extends Room<GameState> {
     await reportRound({ ...round, players: roundPlayers(snakes, who, winnerId) });
   }
 
-  /** Who the round counts as won by, given the engine's winner. A ranked room gives it to whoever didn't forfeit. */
-  protected countedWinner(winnerId?: string): string | undefined {
+  /**
+   * Who the round counts as won by, given the winner it ended with; null when everyone lost it. A ranked
+   * room gives it to whoever didn't forfeit.
+   */
+  protected countedWinner(winnerId?: string): string | null | undefined {
     return winnerId;
+  }
+
+  /** Whether leaving mid-round is a loss. Not once a campaign game is passed. */
+  protected leavingLoses() {
+    return true;
+  }
+
+  /** Hook: whether the round is over after a tick. The engine says, except in a campaign game. */
+  protected judge(report: TickReport): RoundVerdict {
+    return report;
+  }
+
+  /** Hook: a campaign game's id and the stars won in it, for the report and `gameOver`. */
+  protected campaignResult(): CampaignResult | undefined {
+    return undefined;
   }
 
   /** Hook: the round's snakes are dealt and the room is locked. A ranked room notes who plays. */
@@ -501,18 +538,19 @@ export class SnakeRoom extends Room<GameState> {
       const { kind, player, ...death } = event;
       this.roundDeaths.set(player, death);
     });
-    if (report.roundOver) this.endRound(report);
+    const verdict = this.judge(report);
+    if (verdict.roundOver) this.endRound(verdict);
   }
 
   /**
    * Announces why the round ended and the winner the engine named in its
-   * report (if there is one: see `winnerOf`), with the full ranking, and ends
+   * report (if there is one: see `winnerOf`; a campaign game names its own), with the full ranking, and ends
    * the round. The reason goes in the message because it reaches the client
    * before the patch with the final ticks left and deaths. Each snake that
    * died says how, and into whom; the snakes alive at the end and anyone who
    * left mid-round have no cause.
    */
-  private endRound({ reason, winnerId }: { reason?: RoundEndReason; winnerId?: string }, botOutcome?: BotOutcome) {
+  private endRound({ reason, winnerId }: { reason?: RoomEndReason; winnerId?: string }, botOutcome?: BotOutcome) {
     const rankings = [
       ...this.state.players.map(p => ({ id: p.id, name: p.name, score: p.snake.score, ...this.roundDeaths.get(p.id) })),
       ...this.roundLeavers
@@ -523,6 +561,7 @@ export class SnakeRoom extends Room<GameState> {
     this.broadcast(SnakeRoom.messageTypes.GAME_OVER, {
       reason,
       ...(winnerId !== undefined && { winnerId }),
+      ...this.campaignResult(),
       rankings
     });
 

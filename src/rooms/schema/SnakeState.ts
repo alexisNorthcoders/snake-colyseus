@@ -104,6 +104,22 @@ export const newFood = ({ x, y, index, type }: FoodPlacement) => {
     return food;
 };
 
+/** How a campaign game is going, for its one player. The game itself is `game`'s entry in `GET /campaign`. */
+export class CampaignState extends Schema {
+    @type("string") game: string = "";
+    // Stars won so far. They only go up, and the first one passes the game.
+    @type("number") stars: number = 0;
+    // What the game counts (length, points, or its food eaten) and how much
+    // of it the next star asks for: 0 when it asks for none, or none is left.
+    @type("number") progress: number = 0;
+    @type("number") target: number = 0;
+    // Whether the game's bot is beaten; false in a game without one.
+    @type("boolean") beaten: boolean = false;
+    // Ticks of play so far. The clock's own are the state's `ticksLeft`, with
+    // a `tickLimit` of 0 when the game has no clock.
+    @type("number") ticks: number = 0;
+}
+
 export type Phase = "lobby" | "countdown" | "playing" | "ended";
 
 export class GameState extends Schema {
@@ -126,4 +142,6 @@ export class GameState extends Schema {
     @type("number") backgroundNumber: number = 0;
     @type([Player]) players = new ArraySchema<Player>();
     @type([Food]) foodCoordinates = new ArraySchema<Food>();
+    // Only in a campaign room.
+    @type(CampaignState) campaign?: CampaignState;
 }
