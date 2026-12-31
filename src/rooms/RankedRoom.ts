@@ -21,6 +21,8 @@ type StandIn = { id: string; rating: number };
 export class RankedRoom extends SnakeRoom {
   maxClients = 2;
   protected startsOnRequest = false;
+  protected roundKind = "ranked" as const;
+  protected countdownLeaverLoses = true;
 
   // Server-only: the Account behind each seated session, from the join token.
   private accounts = new Map<string, string>();
@@ -47,6 +49,11 @@ export class RankedRoom extends SnakeRoom {
     // Another tab or device of a seated Account: nobody plays themselves.
     if ([...this.accounts.values()].includes(accountId)) throw new ServerError(409, "Already in this ranked match");
     return { accountId };
+  }
+
+  /** `onAuth` has asked go-server already. */
+  protected async identify(client: Client): Promise<string | undefined> {
+    return client.auth.accountId;
   }
 
   onJoin(client: Client, options: any) {
@@ -86,6 +93,13 @@ export class RankedRoom extends SnakeRoom {
     this.seats = this.state.players.map((p) => ({ playerId: p.id, accountId: this.accounts.get(p.id) }));
   }
 
+  /** A leaver loses, whatever the engine scored; otherwise the engine's winner stands. */
+  protected countedWinner(winnerId?: string): string | undefined {
+    return this.forfeitedId !== undefined
+      ? this.seats.find((seat) => seat.playerId !== this.forfeitedId)?.playerId
+      : winnerId;
+  }
+
   protected roundOver(winnerId?: string) {
     const [a, b] = this.seats;
     if (!a || !b) return;
@@ -93,10 +107,7 @@ export class RankedRoom extends SnakeRoom {
       seat.accountId !== undefined
         ? { accountId: seat.accountId }
         : { standInId: this.standIn?.id ?? "rookie", rating: this.standIn?.rating ?? ROOKIE_RATING };
-    // A leaver loses, whatever the engine scored; otherwise the engine's winner stands.
-    const winner = this.forfeitedId !== undefined
-      ? this.seats.find((seat) => seat.playerId !== this.forfeitedId)?.playerId
-      : winnerId;
+    const winner = this.countedWinner(winnerId);
     void reportRankedResult({
       resultId: this.roomId,
       a: side(a),
