@@ -1,0 +1,26 @@
+[
+  {
+    "id": "doormat-1", "map": "doormat", "name": "Breakfast", "speed": 6,
+    "stars": [{ "length": 15 }, { "length": 15, "within": 20 }, { "length": 15, "within": 12 }]
+  },
+  {
+    "id": "doormat-2", "map": "doormat", "name": "The Sock", "speed": 6, "bot": "dummy", "seconds": 180,
+    "stars": [{ "beat": true }, { "beat": true, "score": 400 }, { "beat": true, "score": 650 }]
+  },
+  {
+    "id": "doormat-3", "map": "doormat", "name": "Pockets Full", "speed": 6, "seconds": 60,
+    "stars": [{ "score": 1000 }, { "score": 1500 }, { "score": 2200 }]
+  },
+  {
+    "id": "doormat-4", "map": "doormat", "name": "Tax Day", "speed": 6, "bot": "greedy-gus", "seconds": 180,
+    "stars": [{ "beat": true }, { "beat": true, "score": 600 }, { "beat": true, "score": 1000 }]
+  },
+  {
+    "id": "doormat-5", "map": "doormat", "name": "Crowns Only", "speed": 6, "seconds": 60, "food": "chili",
+    "stars": [{ "eat": 5 }, { "eat": 8 }, { "eat": 11 }]
+  },
+  {
+    "id": "doormat-6", "map": "doormat", "name": "First Day", "speed": 6, "bot": "rookie", "seconds": 180,
+    "stars": [{ "beat": true }, { "beat": true, "score": 500 }, { "beat": true, "score": 900 }]
+  }
+]

@@ -21,3 +21,6 @@ The multiplayer game server: rooms, the engine's rules, the bots, and reporting 
 **Board**: the whole board as it stands after one tick (every snake, its tail in body order, the food and the phase), sent to a client that asked for one. Read whole, never patched.
 **Queued turn**: a turn a snake has accepted but not yet made. A snake holds at most two and makes one per tick; a turn that repeats or reverses the last queued one, or arrives when two are waiting, is dropped.
 **Skin**: how a client draws a player's snake, named by a short id (`hoard`, `moss`). The clients own the skins; the server only carries each player's id, and gives each roster bot a fixed one.
+**Campaign game**: one game of the campaign, played by one person in a `campaign` room, with its bot if it has one. It is data: a speed, maybe a clock and a bot, and what its stars ask for.
+**Star**: what a campaign game is won in, up to three. The first passes the game; one once won is never lost. Decided here, never by a client.
+**Map**: a part of the campaign, six games long. The first is the Doormat (`doormat`), on today's board.

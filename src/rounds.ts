@@ -18,14 +18,23 @@ export interface RoundSnake {
   left?: boolean;
 }
 
-export interface Round {
+/** What a campaign game came to. */
+export interface CampaignResult {
+  /** The game's id. */
+  game: string;
+  /** Stars won, 0 to 3; 0 when it wasn't passed. */
+  stars: number;
+}
+
+/** `game` and `stars` are there in a campaign round only. */
+export interface Round extends Partial<CampaignResult> {
   roundId: string;
   startedAt: string;
   mode: GameMode;
   /** Ticks per second. */
   speed: number;
   /** `bot` is a private vs-bot room; a public round's Stand-in doesn't make it one. */
-  kind: "public" | "bot" | "ranked";
+  kind: "public" | "bot" | "ranked" | "campaign";
   durationMs: number;
   players: (RoundPlayerId & Omit<RoundSnake, "id" | "left"> & { result: "win" | "loss" | "draw"; place: number })[];
 }
@@ -33,10 +42,10 @@ export interface Round {
 /**
  * The players as go-server stores them, best first: the winner, then by score,
  * then by length; equals share a place. Without a winner it's a draw for all
- * who stayed. An Account in two seats (two tabs) only gets the worse of them,
+ * who stayed, and with a null one a loss for everyone. An Account in two seats (two tabs) only gets the worse of them,
  * and is a Guest in the other: nobody gains by beating themselves.
  */
-export function roundPlayers(snakes: RoundSnake[], who: Map<string, RoundPlayerId>, winnerId?: string): Round["players"] {
+export function roundPlayers(snakes: RoundSnake[], who: Map<string, RoundPlayerId>, winnerId?: string | null): Round["players"] {
   const won = (snake: RoundSnake) => snake.id === winnerId && !snake.left;
   const compare = (a: RoundSnake, b: RoundSnake) =>
     Number(won(b)) - Number(won(a)) || b.score - a.score || b.length - a.length;

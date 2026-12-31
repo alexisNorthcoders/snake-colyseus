@@ -8,6 +8,8 @@ import { playground } from "@colyseus/playground";
 import { SnakeRoom } from "./rooms/SnakeRoom";
 import { RankedRoom } from "./rooms/RankedRoom";
 import { ExhibitionRoom } from "./rooms/ExhibitionRoom";
+import { CampaignRoom } from "./rooms/CampaignRoom";
+import { campaignGames } from "./campaign";
 import { modeOf } from "./engine";
 import { rosterListing } from "./bots";
 import { logBotResultsConfig } from "./botResults";
@@ -35,6 +37,8 @@ export default config({
         gameServer.define('ranked', RankedRoom);
         // An Exhibition is private to its creator, so nothing to filter by.
         gameServer.define('exhibition', ExhibitionRoom);
+        // A campaign game is for its creator alone, so nothing to filter by.
+        gameServer.define('campaign', CampaignRoom);
     },
     initializeExpress: (app) => {
         /**
@@ -49,6 +53,11 @@ export default config({
         // entry's metadata, without its weights.
         app.get("/roster", (req, res) => {
             res.json(rosterListing());
+        });
+
+        // The campaign's games in playing order, with what their stars ask for.
+        app.get("/campaign", (req, res) => {
+            res.json(campaignGames);
         });
 
         /**

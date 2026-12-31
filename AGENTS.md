@@ -30,11 +30,11 @@ A private vs-bot room reports each round that reaches play to go-server: `POST <
 
 ## Reporting Accounts' rounds
 
-Every round that reached play with an Account in it goes to go-server: `POST <API_URL>/rounds`, with the same `BOT_RESULTS_SECRET`, from `snake` rooms (public and vs-bot) and `ranked` ones. It's what an Account's record, and later achievements and coins, are counted from. See `src/rounds.ts`; go-server's README has the format.
+Every round that reached play with an Account in it goes to go-server: `POST <API_URL>/rounds`, with the same `BOT_RESULTS_SECRET`, from `snake` rooms (public and vs-bot), `ranked` and `campaign` ones. It's what an Account's record, and later achievements and coins, are counted from. See `src/rounds.ts`; go-server's README has the format.
 
 - `onJoin` checks the join option `token` once with `verifyAccount`, and nothing waits for the answer but the report. No token, a bad one or go-server being down makes the player a Guest for that room.
 - The Account id is server-only (`SnakeRoom.accountIds`): never put it in the synced state, a Board or a message to other clients.
-- The winner's result is `win` and everyone else's `loss`; with no winner it's a `draw`. Leaving mid-round is always a `loss` (death `left`, unless the snake had died already). In Ranked, so is leaving in the countdown.
+- The winner's result is `win` and everyone else's `loss`; with no winner it's a `draw`. Leaving mid-round is a `loss` (death `left`, unless the snake had died already), except from a campaign game already passed. In Ranked, so is leaving in the countdown.
 - An Account in two seats of one room gets the worse one; the other goes in as a Guest.
 - `roundId` makes a repeat safe, so it's retried with backoff (`src/deliver.ts`, shared with Ranked results). A 404 is an old go-server: logged once and dropped.
 - Exhibitions seat no Account, so they send nothing.
@@ -71,6 +71,18 @@ A Spectator is a client with no Player: joining adds no snake and starts the cou
 
 With `botThoughts: true` every Spectator, including one who joins mid-round, gets **Thoughts** for each live seat, as in a vs-bot room below. Only `true` counts. `ExhibitionRoom` sets `sendsBotThoughts` from this option itself, never through `vsBot`.
 
+## The campaign
+
+The `campaign` room (`src/rooms/CampaignRoom.ts`) plays one **campaign game**: `create("campaign", { game: "doormat-1", token?, boards? })`. One person and the game's bot if it has one; the room is locked at creation and starts on the player's Start message. An unknown game is refused with a 404. Every other option is ignored, the seed too: a client could pick a lucky one.
+
+- The games are data, `src/campaign/games.json`, in playing order, and `GET /campaign` lists them as they are. A new one on today's board needs no code: `{ id, map, name, speed, bot?, seconds?, food?, stars }`. `src/campaign/index.ts` says what each field means.
+- `stars` is what the first, second and third ask for: `length`, `score`, `eat` (of the game's `food`), `beat` (its bot) and `within` (seconds), all of which must hold on the same tick. Each asks for at least as much as the one before. `test/Campaign_test.ts` checks every game in the file.
+- The first star passes the game. Play goes on until no star is left that can be won, the player crashes or the clock runs out, and a star once won stays. The bot is beaten when it's out while the player isn't, or when the player has more points as the clock ends; a tie on points is not enough, whatever the lengths. Crashing together beats nobody.
+- `state.campaign`, also on the Board (both absent in every other room): `{ game, stars, progress, target, beaten, ticks }`. `progress` is what the game counts (length, food eaten, else points), `target` how much of it the next star asks for (0 when it asks for none), and `ticks` the ticks played. The clock is `ticksLeft`; without one it stays 0, as does the state's `tickLimit`.
+- `gameOver` carries `game` and `stars` too. Its reason is `goal` when no star was left to win, `last-standing` when the player crashed (alone too), and `time-up`.
+- The round goes to `/rounds` with kind `campaign`, `game` and `stars`, also from a player alone. A game that was passed is a `win`, also when the player crashed or left after that. Otherwise it's a loss, but a draw when a bot game ended level. Nothing goes to `/bot-results`.
+- The rules live in the room, which ignores the engine's end of the round (the `judge` hook): no change under `src/engine/` or `src/bots/`, so no `engineVersion` bump.
+
 ## Bot Thoughts
 
 A private vs-bot room sends **Thoughts** when asked: `create("snake", { vsBot: true, botId, botThoughts: true })`. Only `true` counts. `SnakeRoom` sets its protected `sendsBotThoughts` flag in the `vsBot` branch of `onCreate`; `ExhibitionRoom` sets it from its own option. Nothing else does.
@@ -91,7 +103,7 @@ are unaffected. It's for clients with no Colyseus schema decoder (the Unreal cli
   (code 17), then the type `board`, then UTF-8 JSON.
 - `{ phase, countdown, mode, tickMs, ticksLeft, boardSize, players: [{ id, name, isBot, skin, colours:
   { head, body, eyes }, snake: { x, y, direction: { x, y }, tail: [{ x, y }], isDead, score, size,
-  hunger } }], food: [{ x, y, type }] }`.
+  hunger } }], food: [{ x, y, type }], campaign? }`.
 - `boardSize` is cells on a side, and the board wraps round at its edges. `tail` is in body order,
   the segment next to the head first. A segment can share the cell before it for one tick after
   eating.
