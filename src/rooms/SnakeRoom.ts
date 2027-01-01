@@ -243,7 +243,12 @@ export class SnakeRoom extends Room<GameState> {
     return viewFor(this.state, me, this.snapshots);
   }
 
-  /** Asks each live bot which way to go; a bot that throws keeps its current direction. */
+  /** Hook: whether a bot misses this tick's chance to turn. Asked per bot and tick; only in some campaign games it may. */
+  protected botMisses(): boolean {
+    return false;
+  }
+
+  /** Asks each live bot which way to go; a bot that throws, or misses its chance, keeps its current direction. */
   private steerBots() {
     this.snapshots.record(this.state);
     this.state.players.forEach((player) => {
@@ -253,6 +258,7 @@ export class SnakeRoom extends Room<GameState> {
         console.error(`[SnakeRoom] Bot ${player.id} has no seat`);
         return;
       }
+      if (this.botMisses()) return;
       try {
         const thought = seat.thinker(this.botView(player));
         this.turn(player.snake, thought.direction);

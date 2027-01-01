@@ -33,6 +33,7 @@ describe("the campaign's games", () => {
       assert.ok(!(game.bot && game.bots), "one way of naming its bots");
       bots.forEach(({ id }) => assert.ok(rosterListing().some((bot) => bot.id === id), `${id} is on the roster`));
       if (bots.length > 0) assert.ok(game.seconds > 0, "a game with a bot has a clock");
+      if (game.botMisses !== undefined) assert.ok(bots.length > 0 && game.botMisses > 0 && game.botMisses < 0.5, "its bots miss some turns, and still play");
       // The trained bots were never shown a wall or a well.
       if (game.board) bots.forEach(({ id }) => assert.strictEqual(id, "rookie"));
       assert.ok(bots.length < (boardOf(game)?.starts.length ?? 4));
@@ -448,6 +449,24 @@ describe("the campaign room", () => {
       cage(me);
       step();
       assert.deepStrictEqual((await report()).results, { u1: "loss", rookie: "win" });
+    });
+
+    it("lets its bots miss a turn as often as the game says, and no others", async () => {
+      const random = Math.random;
+      try {
+        for (const [game, luck, thinks] of [["larder-6", 0.34, 0], ["larder-6", 0.36, 2], ["wigglewells-2", 0, 1]] as const) {
+          const { room, step } = await playing(game);
+          openRow(room);
+          let thought = 0;
+          room.botSeats.forEach((seat: any) => { seat.thinker = () => { thought++; return { direction: "r" }; }; });
+          Math.random = () => luck;
+          step();
+          Math.random = random;
+          assert.strictEqual(thought, thinks, `${game} at ${luck}`);
+        }
+      } finally {
+        Math.random = random;
+      }
     });
 
     it("is lost to a wall, which the report names", async () => {

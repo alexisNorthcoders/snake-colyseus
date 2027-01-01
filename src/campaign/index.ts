@@ -53,6 +53,11 @@ export interface CampaignGame {
   bot?: string;
   /** Instead of `bot`: several, or one dressed up. Without either the player is alone. */
   bots?: CampaignBot[];
+  /**
+   * How often its bots miss a chance to turn and keep going as they were, from 0
+   * (never, if not given) to 1: what makes a game with bots easier.
+   */
+  botMisses?: number;
   /** The clock, in seconds of play; none when there's no limit. A game with a bot always has one. */
   seconds?: number;
   /** The kind of food `eat` counts. */

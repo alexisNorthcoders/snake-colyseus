@@ -72,6 +72,11 @@ export class CampaignRoom extends SnakeRoom {
     return answer;
   }
 
+  /** Not drawn from the room's seeded generator, which is the rules' alone. */
+  protected botMisses() {
+    return Math.random() < (this.game.botMisses ?? 0);
+  }
+
   onJoin(client: Client, options: any) {
     this.playerId = client.sessionId;
     super.onJoin(client, options);
