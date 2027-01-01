@@ -591,7 +591,11 @@ describe("the campaign room", () => {
         let ticks = 0;
         for (; ticks < 200 && states.every((state) => state.phase === "playing"); ticks++) {
           assert.deepStrictEqual(at(bots[0]), at(bots[1]), `tick ${ticks}`);
-          states.forEach((state) => state.players.find((p: any) => !p.isBot).snake.setTail([]));
+          // The person stays half a board away, so nobody runs into anybody.
+          states.forEach((state, i) => {
+            const { snake } = state.players.find((p: any) => !p.isBot), { x, y } = bots[i].snake;
+            Object.assign(snake, { x: (x + 10) % 20, y: (y + 10) % 20 }).setTail([]);
+          });
           rooms.forEach((room) => room.update());
         }
         assert.ok(ticks > 20 && bots[0].snake.score > 0, `${ticks} ticks, ${bots[0].snake.score} points`);
