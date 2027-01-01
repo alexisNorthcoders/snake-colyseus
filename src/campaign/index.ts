@@ -29,6 +29,10 @@ export interface CampaignMap {
   guests: boolean;
 }
 
+/** How dark a game on the Dim is: `dusk`, two torches left; `dark`, none, and only what glows; `pitch`, darker still. */
+export const lights = ["dusk", "dark", "pitch"] as const;
+export type Light = (typeof lights)[number];
+
 /** A bot in a game, perhaps dressed up as someone else. */
 export interface CampaignBot {
   /** The roster id of what plays, and what the round is reported as. */
@@ -66,6 +70,8 @@ export interface CampaignGame {
   hunger?: HungerRules;
   /** The server drops the player's turns to the left. */
   noLeftTurns?: true;
+  /** How dark it's drawn; fully lit when not given. Only a look: the Board has everything and the bots play as ever. */
+  light?: Light;
   /** What the first, second and third star ask for, each at least as much as the one before. The first passes the game. */
   stars: Star[];
 }

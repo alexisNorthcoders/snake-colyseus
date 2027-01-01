@@ -4,8 +4,8 @@ import { ColyseusTestServer, boot } from "@colyseus/testing";
 
 import appConfig from "../src/app.config";
 import { rosterListing } from "../src/bots";
-import { CampaignGame, boardOf, botsOf, campaignGames, campaignMaps, canWinMore, mapOf, progressOf, starsWon } from "../src/campaign";
-import { foodScore } from "../src/engine";
+import { CampaignGame, boardOf, botsOf, campaignGames, campaignMaps, canWinMore, lights, mapOf, progressOf, starsWon } from "../src/campaign";
+import { foodScore, mulberry32 } from "../src/engine";
 import { gameConfig } from "../src/gameConfig";
 import { SnakeRoom } from "../src/rooms/SnakeRoom";
 import { joinOptions, wait, waitForState } from "./helpers";
@@ -17,7 +17,7 @@ const until = async (condition: () => boolean) => {
 
 describe("the campaign's games", () => {
   it("are six for each map, in the maps' order", () => {
-    assert.deepStrictEqual(campaignMaps.map(({ id, order, guests }) => [id, order, guests]), [["doormat", 1, true], ["larder", 2, false], ["wigglewells", 3, false]]);
+    assert.deepStrictEqual(campaignMaps.map(({ id, order, guests }) => [id, order, guests]), [["doormat", 1, true], ["larder", 2, false], ["wigglewells", 3, false], ["dim", 4, false]]);
     assert.deepStrictEqual(campaignGames.map((game) => game.id), campaignMaps.flatMap(({ id }) => [1, 2, 3, 4, 5, 6].map((n) => `${id}-${n}`)));
   });
 
@@ -37,6 +37,8 @@ describe("the campaign's games", () => {
       // The trained bots were never shown a wall or a well.
       if (game.board) bots.forEach(({ id }) => assert.strictEqual(id, "rookie"));
       assert.ok(bots.length < (boardOf(game)?.starts.length ?? 4));
+      assert.strictEqual(game.light !== undefined, game.map === "dim", "only the Dim is dark");
+      if (game.light) assert.ok(lights.includes(game.light) && !game.board, "the dark is on the open board");
       if (game.noLeftTurns) assert.strictEqual(bots.length, 0, "the rule is the player's alone");
       const asks = game.stars.flatMap((star) => Object.keys(star));
       assert.strictEqual(asks.includes("beat"), bots.length > 0);
@@ -551,6 +553,49 @@ describe("the campaign room", () => {
       assert.deepStrictEqual({ ...me.movedDirection }, { x: 0, y: 1 });
       assert.deepStrictEqual(campaign.toJSON().leftsDropped, 1);
     });
+  });
+
+  describe("in the dark", () => {
+    it("says how dark it is on every Board, and nowhere else says a word", async () => {
+      for (const [game, light] of [["dim-1", "dusk"], ["dim-2", "dark"], ["dim-5", "pitch"], ["larder-1", undefined]] as const) {
+        const boards: any[] = [];
+        const client = await create(game, { boards: true });
+        client.onMessage("board", (bytes: any) => boards.push(JSON.parse(Buffer.from(bytes).toString())));
+        await until(() => boards.length > 1);
+        assert.ok(boards.every(({ campaign }) => campaign.light === light && "light" in campaign === (light !== undefined)));
+        // The dark hides nothing from a client.
+        assert.ok(boards[0].food.length > 0 && boards[0].players.length === 1);
+      }
+    });
+
+    for (const [game, botId] of [["dim-3", "rookie"], ["dim-6", "munch-max"]] as const) {
+      it(`${botId} plays ${game} as in a Quick match`, async () => {
+        const seats = [await create(game), await colyseus.sdk.create("snake", { vsBot: true, botId, speed: 6, ...joinOptions("Nub", "#ff0000") })];
+        const rooms: any[] = seats.map((client) => colyseus.getRoomById(client.roomId));
+        const states = rooms.map((room) => room.state);
+        rooms.forEach((room, i) => {
+          room.setSimulationInterval(null);
+          // The same luck for both, and the same treasure to start with.
+          room.rng = mulberry32(7);
+          states[i].foodCoordinates.forEach((pellet: any, n: number) => {
+            const { x, y, type } = states[0].foodCoordinates[n];
+            Object.assign(pellet, { x, y, type });
+          });
+          seats[i].send(SnakeRoom.messageTypes.START_GAME);
+        });
+        await until(() => states.every((state) => state.phase === "playing"));
+        const bots = states.map((state) => state.players.find((p: any) => p.isBot));
+        assert.deepStrictEqual([bots[0].name, bots[0].skin], [bots[1].name, bots[1].skin]);
+        const at = ({ snake }: any) => [snake.x, snake.y, snake.score, snake.size, snake.isDead];
+        let ticks = 0;
+        for (; ticks < 200 && states.every((state) => state.phase === "playing"); ticks++) {
+          assert.deepStrictEqual(at(bots[0]), at(bots[1]), `tick ${ticks}`);
+          states.forEach((state) => state.players.find((p: any) => !p.isBot).snake.setTail([]));
+          rooms.forEach((room) => room.update());
+        }
+        assert.ok(ticks > 20 && bots[0].snake.score > 0, `${ticks} ticks, ${bots[0].snake.score} points`);
+      });
+    }
   });
 
   it("reports nothing for a Guest", async () => {

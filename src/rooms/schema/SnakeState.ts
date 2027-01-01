@@ -122,6 +122,8 @@ export class CampaignState extends Schema {
     // server has dropped, so a client can say why nothing happened.
     @type("boolean") noLeftTurns?: boolean;
     @type("number") leftsDropped?: number;
+    // Only in a game in the dark: how dark a client draws it, `dusk`, `dark` or `pitch`.
+    @type("string") light?: string;
 }
 
 export type Phase = "lobby" | "countdown" | "playing" | "ended";

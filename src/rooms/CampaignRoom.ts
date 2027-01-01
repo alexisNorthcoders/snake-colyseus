@@ -44,6 +44,7 @@ export class CampaignRoom extends SnakeRoom {
     this.state.campaign = new CampaignState();
     this.state.campaign.game = game.id;
     if (game.noLeftTurns) Object.assign(this.state.campaign, { noLeftTurns: true, leftsDropped: 0 });
+    if (game.light) this.state.campaign.light = game.light;
     Object.assign(this.state.campaign, progressOf(game, 0, this.standing()));
   }
 
