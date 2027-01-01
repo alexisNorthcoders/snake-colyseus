@@ -1,5 +1,6 @@
 [
   { "id": "doormat", "name": "The Doormat", "order": 1, "guests": true },
   { "id": "larder", "name": "The Larder", "order": 2, "guests": false },
-  { "id": "wigglewells", "name": "The Wigglewells", "order": 3, "guests": false }
+  { "id": "wigglewells", "name": "The Wigglewells", "order": 3, "guests": false },
+  { "id": "dim", "name": "The Dim", "order": 4, "guests": false }
 ]

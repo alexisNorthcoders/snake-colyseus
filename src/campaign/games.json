@@ -73,5 +73,30 @@
     "id": "wigglewells-6", "map": "wigglewells", "board": "wells-divide", "name": "Gus Audits the Wells", "speed": 6, "seconds": 180, "botMisses": 0.15,
     "bots": [{ "id": "rookie", "name": "Greedy Gus", "skin": "coral" }],
     "stars": [{ "beat": true }, { "beat": true, "score": 500 }, { "beat": true, "score": 900 }]
+  },
+  {
+    "id": "dim-1", "map": "dim", "light": "dusk", "name": "Who Took the Torches?", "speed": 6, "seconds": 60,
+    "stars": [{ "length": 20 }, { "length": 35 }, { "length": 50 }]
+  },
+  {
+    "id": "dim-2", "map": "dim", "light": "dark", "name": "Small Change", "speed": 6, "seconds": 60, "food": "redApple",
+    "stars": [{ "eat": 3 }, { "eat": 5 }, { "eat": 8 }]
+  },
+  {
+    "id": "dim-3", "map": "dim", "light": "dark", "name": "Rookie Is Not Scared", "speed": 6, "bot": "rookie", "seconds": 180, "botMisses": 0.15,
+    "stars": [{ "beat": true }, { "beat": true, "score": 400 }, { "beat": true, "score": 750 }]
+  },
+  {
+    "id": "dim-4", "map": "dim", "light": "dark", "name": "Still No Left Turns", "speed": 6, "noLeftTurns": true,
+    "stars": [{ "length": 8 }, { "length": 13 }, { "length": 18 }]
+  },
+  {
+    "id": "dim-5", "map": "dim", "light": "pitch", "name": "Midnight Snack", "speed": 6, "seconds": 60,
+    "hunger": { "hungerTicks": 48, "starveDrain": 20, "starveDrainTicks": 6 },
+    "stars": [{ "last": 25 }, { "last": 40 }, { "last": 60 }]
+  },
+  {
+    "id": "dim-6", "map": "dim", "light": "dark", "name": "Max's Big Entrance", "speed": 6, "bot": "munch-max", "seconds": 180, "botMisses": 0.35,
+    "stars": [{ "beat": true }, { "beat": true, "score": 500 }, { "beat": true, "score": 900 }]
   }
 ]

@@ -23,7 +23,8 @@ The multiplayer game server: rooms, the engine's rules, the bots, and reporting 
 **Skin**: how a client draws a player's snake, named by a short id (`hoard`, `moss`). The clients own the skins; the server only carries each player's id, and gives each roster bot a fixed one.
 **Campaign game**: one game of the campaign, played by one person in a `campaign` room, with its bots if it has any. It is data: a speed, maybe a board, a clock and bots, and what its stars ask for.
 **Star**: what a campaign game is won in, up to three. The first passes the game; one once won is never lost. Decided here, never by a client.
-**Map**: a part of the campaign, six games long: the Doormat (`doormat`, on the open board), the Larder (`larder`) and the Wigglewells (`wigglewells`). In the engine, a game's `map` is what stands on its board.
+**Map**: a part of the campaign, six games long: the Doormat (`doormat`, on the open board), the Larder (`larder`), the Wigglewells (`wigglewells`) and the Dim (`dim`, on the open board in the dark). In the engine, a game's `map` is what stands on its board.
+**Light**: how dark a campaign game is drawn, `dusk`, `dark` or `pitch`. It changes nothing but the look.
 **Open board**: the board without walls or wells, where everything but the campaign is played.
 **Wall**: a cell that kills a snake that moves into it.
 **Well**: a cell that a head stepping onto it leaves by its **twin**, the same tick and going the same way.
