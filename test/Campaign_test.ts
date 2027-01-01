@@ -569,10 +569,11 @@ describe("the campaign room", () => {
     });
 
     for (const [game, botId] of [["dim-3", "rookie"], ["dim-6", "munch-max"]] as const) {
-      it(`${botId} plays ${game} as in a Quick match`, async () => {
+      it(`${botId} plays ${game} as in a Quick match, but for the turns it misses there`, async () => {
         const seats = [await create(game), await colyseus.sdk.create("snake", { vsBot: true, botId, speed: 6, ...joinOptions("Nub", "#ff0000") })];
         const rooms: any[] = seats.map((client) => colyseus.getRoomById(client.roomId));
         const states = rooms.map((room) => room.state);
+        rooms[0].botMisses = () => false;
         rooms.forEach((room, i) => {
           room.setSimulationInterval(null);
           // The same luck for both, and the same treasure to start with.

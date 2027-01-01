@@ -83,7 +83,7 @@
     "stars": [{ "eat": 3 }, { "eat": 5 }, { "eat": 8 }]
   },
   {
-    "id": "dim-3", "map": "dim", "light": "dark", "name": "Rookie Is Not Scared", "speed": 6, "bot": "rookie", "seconds": 180,
+    "id": "dim-3", "map": "dim", "light": "dark", "name": "Rookie Is Not Scared", "speed": 6, "bot": "rookie", "seconds": 180, "botMisses": 0.15,
     "stars": [{ "beat": true }, { "beat": true, "score": 400 }, { "beat": true, "score": 750 }]
   },
   {
@@ -96,7 +96,7 @@
     "stars": [{ "last": 25 }, { "last": 40 }, { "last": 60 }]
   },
   {
-    "id": "dim-6", "map": "dim", "light": "dark", "name": "Max's Big Entrance", "speed": 6, "bot": "munch-max", "seconds": 180,
+    "id": "dim-6", "map": "dim", "light": "dark", "name": "Max's Big Entrance", "speed": 6, "bot": "munch-max", "seconds": 180, "botMisses": 0.35,
     "stars": [{ "beat": true }, { "beat": true, "score": 500 }, { "beat": true, "score": 900 }]
   }
 ]
