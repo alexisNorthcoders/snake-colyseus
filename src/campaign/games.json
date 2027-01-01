@@ -32,7 +32,7 @@
     "stars": [{ "score": 600 }, { "score": 850 }, { "score": 1100 }]
   },
   {
-    "id": "larder-3", "map": "larder", "board": "larder-shelves", "name": "Another First Day", "speed": 6, "bot": "rookie", "seconds": 180,
+    "id": "larder-3", "map": "larder", "board": "larder-shelves", "name": "Another First Day", "speed": 6, "bot": "rookie", "seconds": 180, "botMisses": 0.15,
     "stars": [{ "beat": true }, { "beat": true, "score": 400 }, { "beat": true, "score": 700 }]
   },
   {
@@ -45,7 +45,7 @@
     "stars": [{ "last": 30 }, { "last": 45 }, { "last": 60 }]
   },
   {
-    "id": "larder-6", "map": "larder", "board": "larder-aisles", "name": "The Night Shift", "speed": 6, "seconds": 180,
+    "id": "larder-6", "map": "larder", "board": "larder-aisles", "name": "The Night Shift", "speed": 6, "seconds": 180, "botMisses": 0.35,
     "bots": [{ "id": "rookie" }, { "id": "rookie", "name": "Also Rookie", "skin": "moss" }],
     "stars": [{ "beat": true }, { "beat": true, "score": 400 }, { "beat": true, "score": 700 }]
   },
@@ -70,7 +70,7 @@
     "stars": [{ "length": 20 }, { "length": 32 }, { "length": 45 }]
   },
   {
-    "id": "wigglewells-6", "map": "wigglewells", "board": "wells-divide", "name": "Gus Audits the Wells", "speed": 6, "seconds": 180,
+    "id": "wigglewells-6", "map": "wigglewells", "board": "wells-divide", "name": "Gus Audits the Wells", "speed": 6, "seconds": 180, "botMisses": 0.15,
     "bots": [{ "id": "rookie", "name": "Greedy Gus", "skin": "coral" }],
     "stars": [{ "beat": true }, { "beat": true, "score": 500 }, { "beat": true, "score": 900 }]
   }
