@@ -9,7 +9,7 @@ import { SnakeRoom } from "./rooms/SnakeRoom";
 import { RankedRoom } from "./rooms/RankedRoom";
 import { ExhibitionRoom } from "./rooms/ExhibitionRoom";
 import { CampaignRoom } from "./rooms/CampaignRoom";
-import { campaignGames } from "./campaign";
+import { campaignGames, campaignMaps } from "./campaign";
 import { modeOf } from "./engine";
 import { rosterListing } from "./bots";
 import { logBotResultsConfig } from "./botResults";
@@ -58,6 +58,11 @@ export default config({
         // The campaign's games in playing order, with what their stars ask for.
         app.get("/campaign", (req, res) => {
             res.json(campaignGames);
+        });
+
+        // The maps those games are on, in the story's order, and which of them a Guest may play.
+        app.get("/campaign/maps", (req, res) => {
+            res.json(campaignMaps);
         });
 
         /**

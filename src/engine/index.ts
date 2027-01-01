@@ -10,7 +10,9 @@
 
 /**
  * Bump this whenever a rule changes, so a recorded game is only ever replayed
- * under the rules it was played by.
+ * under the rules it was played by. Something only a new kind of game can use
+ * (a map, starving in a timed round) isn't a change: every older game still
+ * replays the same.
  */
 export const RULES_VERSION = 3;
 
@@ -19,6 +21,10 @@ export type { Cell } from "./config";
 export { cellKey, foodScore, rulesConfig, startingPositions } from "./config";
 export type { GameMode } from "./mode";
 export { modeOf } from "./mode";
+// What stands on a board: walls, wells and starting places.
+export type { GameMap, Layout, Start } from "./map";
+export { layoutOf, neighbour } from "./map";
+
 export type { Direction, DirectionVector } from "./direction";
 export { directionMap } from "./direction";
 
@@ -32,11 +38,13 @@ export type {
     DiedEvent,
     FoodShape,
     GameShape,
+    HungerRules,
     PlayerShape,
     RoundEndReason,
     SnakeShape,
     TickEvent,
-    TickReport
+    TickReport,
+    TurnAnswer
 } from "./tick";
 export { tick, turn, winnerOf } from "./tick";
 

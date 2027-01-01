@@ -1,10 +1,13 @@
 import { Cell, rulesConfig, spawnCells, startingPositions } from "./config";
+import { directionMap } from "./direction";
+import { Start } from "./map";
 import { NewCell, setTail } from "./tail";
 import { GameShape, SnakeShape, TickReport, isRoundOver, roundResult } from "./tick";
 
 /**
  * Starts a round: hands every snake a spawn cell, read from the table at
- * `offset`, and resets it to a fresh one-cell snake heading right. Returns the
+ * `offset`, and resets it to a fresh one-cell snake heading right, or on a map
+ * from its own starts, heading the way each says. Returns the
  * offset the next round starts from, rolled on so the same seat doesn't start
  * in the same corner every round.
  *
@@ -12,23 +15,25 @@ import { GameShape, SnakeShape, TickReport, isRoundOver, roundResult } from "./t
  * that waits for `beginPlay`.
  */
 export const dealRound = <C extends Cell>(
-    game: Pick<GameShape<C>, "players">,
+    game: Pick<GameShape<C>, "players" | "map">,
     offset: number,
     newCell: NewCell<C>
 ): number => {
     const players = [...game.players];
 
     // Handed out together so no two snakes share a cell.
-    const spawns = spawnCells(players.length, offset);
+    const table: Start[] = game.map?.starts ?? startingPositions.map((cell) => ({ ...cell, direction: "r" }));
+    const spawns = spawnCells(players.length, offset, table);
 
     players.forEach(({ snake }, i) => {
         snake.x = spawns[i].x;
         snake.y = spawns[i].y;
 
         // A turn during the countdown is queued and becomes the first move.
-        snake.direction.x = 1;
-        snake.direction.y = 0;
-        snake.movedDirection = { x: 1, y: 0 };
+        const { x, y } = directionMap[spawns[i].direction];
+        snake.direction.x = x;
+        snake.direction.y = y;
+        snake.movedDirection = { x, y };
         snake.queuedTurns = [];
 
         snake.isDead = false;
@@ -38,7 +43,7 @@ export const dealRound = <C extends Cell>(
         setTail(snake, [], newCell);
     });
 
-    return (offset + spawns.length) % startingPositions.length;
+    return (offset + spawns.length) % table.length;
 };
 
 /**

@@ -46,16 +46,16 @@ export interface Cell {
 export const cellKey = (x: number, y: number) => `${x},${y}`;
 
 /**
- * The spawn cells for a round of `count` snakes, read from the table starting
- * at `offset` and wrapping round. Consecutive entries of a table with no
+ * The spawn cells for a round of `count` snakes, read from the table (a map's
+ * own, if it has one) starting at `offset` and wrapping round. Consecutive entries of a table with no
  * duplicates are always distinct, so this only has to refuse a round with
  * more snakes than there are cells.
  */
-export const spawnCells = (count: number, offset: number): Cell[] => {
-    if (count > startingPositions.length) {
-        throw new Error(`${count} snakes but only ${startingPositions.length} spawn cells`);
+export const spawnCells = <C extends Cell = Cell>(count: number, offset: number, table: readonly C[] = startingPositions as C[]): C[] => {
+    if (count > table.length) {
+        throw new Error(`${count} snakes but only ${table.length} spawn cells`);
     }
 
     return Array.from({ length: count }, (_, i) =>
-        startingPositions[(offset + i) % startingPositions.length]);
+        table[(offset + i) % table.length]);
 };

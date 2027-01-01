@@ -9,11 +9,14 @@ import { CampaignResult, Round, RoundPlayerId, RoundSnake, reportRound, roundPla
 import {
   DiedEvent,
   Direction,
+  GameMap,
+  HungerRules,
   Rng,
   beginPlay,
   dealRound,
   directionMap,
   layFood,
+  layoutOf,
   modeOf,
   mulberry32,
   removeFromPlay,
@@ -22,7 +25,8 @@ import {
   tick,
   turn as turnSnake,
   type RoundEndReason,
-  type TickReport
+  type TickReport,
+  type TurnAnswer
 } from "../engine";
 
 // Which phase may follow which. Start moves lobby to countdown, and the
@@ -126,6 +130,9 @@ export class SnakeRoom extends Room<GameState> {
   /** Whether a lone player who starts gets the rookie as a Stand-in. A campaign game may be played alone. */
   protected seatsStandIn = true;
 
+  /** Whether a player leaving mid-round ends it, however many snakes are left. A campaign game is nothing without its player. */
+  protected leavingEnds = false;
+
   /** Whether the countdown locks the room. An exhibition stays open to Spectators instead. */
   protected locksOnStart = true;
 
@@ -135,6 +142,9 @@ export class SnakeRoom extends Room<GameState> {
 
   // Server-only: the clients that asked for a Board every tick (join option `boards: true`).
   private boardClients = new Set<Client>();
+
+  // Server-only: those of them that have had the room's map, which goes on one Board only.
+  private mapClients = new Set<Client>();
 
   // Server-only: where every snake was over the last few ticks, for the bot's reaction delay.
   // Made once `botReactionTicks` is known; cleared at each round start.
@@ -203,22 +213,29 @@ export class SnakeRoom extends Room<GameState> {
     // hasOwn, not a plain lookup: a key like "toString" would otherwise
     // find a prototype method and write undefined into the synced state.
     if (typeof key !== "string" || !Object.hasOwn(directionMap, key)) return;
-    turnSnake(snake, key as Direction);
+    this.turnTo(snake, key as Direction);
+  }
+
+  /** Hook: hands a turn to the engine. A campaign game may allow no left turns. */
+  protected turnTo(snake: Snake, direction: Direction): TurnAnswer {
+    return turnSnake(snake, direction);
   }
 
   /**
    * Seats a bot, numbered from 1 in seating order. Only called for a room
    * locked against humans: `spawnCells` tops out at 4 snakes, so a bot must
-   * never sit in a room that can still fill up.
+   * never sit in a room that can still fill up. It can go by another name and
+   * skin than the roster's. Returns its player id.
    */
-  protected seatBot(entry: RosterEntry, colours = new PlayerColors("#8a8a8a", "#5c5c5c", "#ffffff")) {
+  protected seatBot(entry: RosterEntry, colours = new PlayerColors("#8a8a8a", "#5c5c5c", "#ffffff"), { name = entry.name, skin = botSkin(entry.id) } = {}) {
     // The colon can't appear in a session id, so this never collides with one.
     const id = `bot:${this.roomId}:${this.botSeats.size + 1}`;
     this.botSeats.set(id, { botId: entry.id, thinker: thinkerFor(entry) });
-    const bot = new Player(id, entry.name, colours);
+    const bot = new Player(id, name, colours);
     bot.isBot = true;
-    bot.skin = botSkin(entry.id);
+    bot.skin = skin;
     this.state.players.push(bot);
+    return id;
   }
 
   /** The board as `me` sees it, with the bot's reaction delay. */
@@ -257,8 +274,17 @@ export class SnakeRoom extends Room<GameState> {
     return this.state.phase === "playing";
   }
 
+  /** Hook: what stands on the board, and how snakes starve in a round that isn't endless. Only a campaign game has either. */
+  protected gameRules(): { map?: GameMap; hungerRules?: HungerRules } {
+    return {};
+  }
+
   onCreate(options: any) {
     this.setState(new GameState());
+    const { map, hungerRules } = this.gameRules();
+    this.state.map = map;
+    this.state.hungerRules = hungerRules;
+    if (hungerRules) this.state.hungerTicks = hungerRules.hungerTicks;
     this.state.mode = modeOf(options?.mode);
     const speed = options?.speed;
     this.ticksPerSecond = typeof speed === "number" && Number.isFinite(speed)
@@ -414,6 +440,7 @@ export class SnakeRoom extends Room<GameState> {
 
   onLeave(client: Client) {
     this.boardClients.delete(client);
+    this.mapClients.delete(client);
     const index = this.state.players.findIndex(p => p.id === client.sessionId);
     if (index !== -1) {
       const [player] = this.state.players.splice(index, 1);
@@ -432,22 +459,25 @@ export class SnakeRoom extends Room<GameState> {
       // out of the synced list first, so marking the snake dead never syncs.
       const result = removeFromPlay(this.state, player.snake);
       // Whoever leaves mid-round loses to the bot, however the engine scores it.
-      if (result.roundOver) this.endRound(result, "win");
+      if (result.roundOver || this.leavingEnds) this.endRound({ reason: "last-standing", ...result }, "win");
     }
   }
 
   /**
    * Sends a Board to every client that asked for one: the whole board as it stands, as UTF-8 JSON
    * bytes, so a client with no schema decoder (the Unreal client) can draw it. Tails are in body
-   * order, the segment next to the head first.
+   * order, the segment next to the head first. A client's first Board has the room's map, if it
+   * has one: it never changes, so the others leave it out.
    */
   private sendBoards() {
     if (this.boardClients.size === 0) return;
-    const { phase, countdown, mode, tickMs, ticksLeft, players, foodCoordinates, campaign } = this.state;
+    const { phase, countdown, mode, tickMs, ticksLeft, players, foodCoordinates, campaign, map, hungerRules, hungerTicks } = this.state;
     const board = {
       phase, countdown, mode, tickMs, ticksLeft,
       // Cells on a side. The board wraps round at its edges.
-      boardSize: gameConfig.scaleFactor,
+      boardSize: layoutOf(map).size,
+      // Only where snakes starve.
+      ...((hungerRules || mode === "endless") && { hungerTicks }),
       players: players.map(({ id, name, isBot, skin, colours, snake }) => ({
         id, name, isBot, skin,
         colours: { head: colours.head, body: colours.body, eyes: colours.eyes },
@@ -462,7 +492,13 @@ export class SnakeRoom extends Room<GameState> {
       ...(campaign && { campaign: campaign.toJSON() })
     };
     const bytes = Buffer.from(JSON.stringify(board));
-    this.boardClients.forEach((client) => client.sendBytes(SnakeRoom.messageTypes.BOARD, bytes));
+    this.boardClients.forEach((client) => {
+      const first = map !== undefined && !this.mapClients.has(client);
+      if (first) this.mapClients.add(client);
+      client.sendBytes(SnakeRoom.messageTypes.BOARD, first
+        ? Buffer.from(JSON.stringify({ ...board, map: { id: map.id, walls: map.walls, wells: map.wells } }))
+        : bytes);
+    });
   }
 
   /** How `player`'s round has gone so far, for the report to go-server. */

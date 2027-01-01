@@ -1,5 +1,5 @@
 import { Schema, ArraySchema, type } from "@colyseus/schema";
-import { Cell, DirectionVector, FoodPlacement, GameMode, advanceTail, growTail, rulesConfig, setTail } from "../../engine";
+import { Cell, DirectionVector, FoodPlacement, GameMap, GameMode, HungerRules, advanceTail, growTail, rulesConfig, setTail } from "../../engine";
 import { gameConfig } from "../../gameConfig";
 
 // Re-exported so readers of the schema keep one import for the tail's body order.
@@ -33,8 +33,8 @@ export class Snake extends Schema {
     @type("boolean") isDead: boolean = false;
     @type("number") score: number = 0;
     @type("number") size: number = 0;
-    // Ticks since the snake last ate. Counted in an endless round only: the
-    // score starts draining once it reaches the game's `hungerTicks`.
+    // Ticks since the snake last ate. Counted only where snakes starve, in an
+    // endless round or a campaign game that says so: the score starts draining once it reaches the game's `hungerTicks`.
     @type("number") hunger: number = 0;
     @type(Coordinates) direction: Coordinates = new Coordinates();
     @type("string") playerId: string = "";
@@ -109,15 +109,19 @@ export class CampaignState extends Schema {
     @type("string") game: string = "";
     // Stars won so far. They only go up, and the first one passes the game.
     @type("number") stars: number = 0;
-    // What the game counts (length, points, or its food eaten) and how much
+    // What the game counts (length, points, its food eaten, or whole seconds lasted) and how much
     // of it the next star asks for: 0 when it asks for none, or none is left.
     @type("number") progress: number = 0;
     @type("number") target: number = 0;
-    // Whether the game's bot is beaten; false in a game without one.
+    // Whether all the game's bots are beaten; false in a game without one.
     @type("boolean") beaten: boolean = false;
     // Ticks of play so far. The clock's own are the state's `ticksLeft`, with
     // a `tickLimit` of 0 when the game has no clock.
     @type("number") ticks: number = 0;
+    // Only in a game without left turns: that it is one, and how many the
+    // server has dropped, so a client can say why nothing happened.
+    @type("boolean") noLeftTurns?: boolean;
+    @type("number") leftsDropped?: number;
 }
 
 export type Phase = "lobby" | "countdown" | "playing" | "ended";
@@ -136,12 +140,18 @@ export class GameState extends Schema {
     @type("number") ticksLeft: number = 0;
     // The ticks a timed round started with, so clients can show the time left as a fraction of it.
     @type("number") tickLimit: number = 0;
-    // Ticks a snake can go without food before its score starts draining in
-    // an endless round, so clients know when to show the hunger bar.
+    // Ticks a snake can go without food before its score starts draining,
+    // where snakes starve, so clients know when to show the hunger bar.
     @type("number") hungerTicks: number = rulesConfig.hungerTicks;
     @type("number") backgroundNumber: number = 0;
     @type([Player]) players = new ArraySchema<Player>();
     @type([Food]) foodCoordinates = new ArraySchema<Food>();
     // Only in a campaign room.
     @type(CampaignState) campaign?: CampaignState;
+
+    // Server-only, not synced, fixed at room creation: what stands on the
+    // board, and how snakes starve in a round that isn't endless. The Board
+    // carries the map to clients that ask for Boards.
+    map?: GameMap;
+    hungerRules?: HungerRules;
 }
